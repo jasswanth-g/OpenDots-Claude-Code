@@ -54,6 +54,7 @@ it('reads MODEL_PROVIDER and drops OpenAI requirements for Claude Code', () => {
   });
   expect(status.missing).toEqual([]);
   expect(status.model).toBe(true);
+  expect(status.modelChoices).toEqual(['opus', 'sonnet', 'haiku']);
 });
 
 it('isolates the CLI: no built-in tools, only the per-run MCP server, no owner settings', () => {

@@ -50,6 +50,7 @@ function fixture() {
         model: true,
         browser: false,
         composio: false,
+        modelChoices: [],
         slack: 'not_configured',
         missing: [],
       }),

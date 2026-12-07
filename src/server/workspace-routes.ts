@@ -23,10 +23,15 @@ const dotSchema = z
     skillDeliveryEnabled: z.boolean().optional(),
     spaceIds: z.array(z.string().min(1)).min(1).max(100).optional(),
     spaceId: z.string().min(1).optional(),
+    model: z.string().min(1).max(100).nullable().optional(),
   })
   .strict();
 export function workspaceRoutes(platform: Platform, voice: VoiceService) {
   const app = new Hono();
+  // A wrong model name would only fail when the CLI runs, so reject it here.
+  const modelOffered = (model: string | null | undefined) =>
+    !model || platform.setup().modelChoices.includes(model);
+  const modelError = { error: 'Choose a model this server offers.' };
   app.route('/', pageRoutes(platform));
   app.post('/setup-telemetry', async (c) => {
     const parsed = setupInputSchema.safeParse(
@@ -83,6 +88,7 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
         },
         400,
       );
+    if (!modelOffered(data.data.model)) return c.json(modelError, 400);
     try {
       validateLearningSettings(
         data.data.learningContainerId ?? null,
@@ -111,6 +117,7 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
         data.data.skillDeliveryEnabled,
         data.data.appsAllowed,
         data.data.composioToolkits,
+        data.data.model ?? null,
       ),
       201,
     );
@@ -121,6 +128,7 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
       return c.json({ error: 'Invalid specialist settings.' }, 400);
     const current = platform.workspace.dot(c.req.param('id'));
     if (!current) return c.json({ error: 'Dot not found.' }, 404);
+    if (!modelOffered(data.data.model)) return c.json(modelError, 400);
     try {
       validateLearningSettings(
         data.data.learningContainerId === undefined

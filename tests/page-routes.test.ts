@@ -6,7 +6,7 @@ import { Runner } from '../src/server/runner.js';
 import { createApp } from '../src/server/app.js';
 const cleanup: (() => void)[] = [];
 afterEach(() => cleanup.splice(0).forEach((fn) => fn()));
-function fixture(ownerToken?: string) {
+function fixture(ownerToken?: string, modelProvider?: 'claude-code') {
   const store = new Store(':memory:');
   const ws = new WorkspaceStore(':memory:', 'owner');
   cleanup.push(() => {
@@ -19,6 +19,7 @@ function fixture(ownerToken?: string) {
     voiceName: 'marin',
     slackUsers: [],
     runtimeUrl: '',
+    modelProvider,
   });
   return {
     ws,
@@ -90,6 +91,43 @@ it('saves Learning settings through the owner API and rejects malformed containe
       )
     ).status,
   ).toBe(401);
+});
+it('saves a per-Dot model only from the choices the provider offers', async () => {
+  const { ws, app } = fixture(undefined, 'claude-code');
+  const dot = ws.dots()[0];
+  const body = {
+    name: dot.name,
+    instructions: dot.instructions,
+    researchAllowed: true,
+    memoryAllowed: true,
+  };
+  const put = (app: ReturnType<typeof fixture>['app'], id: string, b: object) =>
+    app.request(`/api/dots/${id}`, request(b, 'PUT'));
+  const workspace = await (await app.request('/api/workspace')).json();
+  expect(workspace.setup.modelChoices).toEqual(['opus', 'sonnet', 'haiku']);
+  expect((await put(app, dot.id, { ...body, model: 'opus' })).status).toBe(200);
+  expect(ws.dot(dot.id)?.model).toBe('opus');
+  // Leaving the model out keeps it; null goes back to the server default.
+  expect((await put(app, dot.id, body)).status).toBe(200);
+  expect(ws.dot(dot.id)?.model).toBe('opus');
+  expect((await put(app, dot.id, { ...body, model: 'gpt-5' })).status).toBe(
+    400,
+  );
+  expect((await put(app, dot.id, { ...body, model: null })).status).toBe(200);
+  expect(ws.dot(dot.id)?.model).toBeNull();
+  const created = await app.request(
+    '/api/dots',
+    request({ ...body, spaceId: dot.spaceId, model: 'haiku' }),
+  );
+  expect(created.status).toBe(201);
+  expect((await created.json()).model).toBe('haiku');
+  // The OpenAI-compatible provider has no known model list.
+  const openai = fixture();
+  const other = openai.ws.dots()[0];
+  expect(
+    (await put(openai.app, other.id, { ...body, model: 'opus' })).status,
+  ).toBe(400);
+  expect((await put(openai.app, other.id, body)).status).toBe(200);
 });
 it('supports manual pages without credentials and returns validation, scope and conflict statuses', async () => {
   const { ws, app } = fixture();

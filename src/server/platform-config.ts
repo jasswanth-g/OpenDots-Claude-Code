@@ -35,6 +35,10 @@ export function modelProviderFromEnv(
   throw new Error('MODEL_PROVIDER must be "openai" or "claude-code".');
 }
 
+// Claude Code CLI aliases a Dot can choose. Aliases follow the latest model
+// of each tier, so the list does not go stale like pinned model IDs.
+const CLAUDE_CODE_MODEL_CHOICES = ['opus', 'sonnet', 'haiku'];
+
 interface ClaudeCodeSettings {
   executable: string;
   model?: string;
@@ -124,6 +128,7 @@ export function setupStatus(
     browser: !!(config.browserUrl && config.browserSecret),
     voice: !!(config.voiceKey && config.voiceModel && !missing.length),
     composio: !!config.composioApiKey,
+    modelChoices: claudeCode ? CLAUDE_CODE_MODEL_CHOICES : [],
     slack,
     missing,
   };

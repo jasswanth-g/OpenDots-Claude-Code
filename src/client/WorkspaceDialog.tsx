@@ -69,6 +69,10 @@ export function WorkspaceDialog({
   const [skillDelivery, setSkillDelivery] = useState(
     dialog.type === 'dot' ? (dialog.dot?.skillDeliveryEnabled ?? false) : false,
   );
+  const [model, setModel] = useState(
+    dialog.type === 'dot' ? (dialog.dot?.model ?? '') : '',
+  );
+  const modelChoices = workspace.setup.modelChoices;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [theme, setTheme] = useState(themePreference);
@@ -164,6 +168,8 @@ export function WorkspaceDialog({
                   .filter(Boolean),
                 learningContainerId: learningContainer.trim() || null,
                 skillDeliveryEnabled: skillDelivery,
+                // Left out when the server has no choices, to keep what is stored.
+                ...(modelChoices.length ? { model: model || null } : {}),
               };
             }
             if (dialog.type === 'settings') {
@@ -234,6 +240,34 @@ export function WorkspaceDialog({
                     : ''
                 }
               />
+            </>
+          )}
+          {dialog.type === 'dot' && modelChoices.length > 0 && (
+            <>
+              <label className="field-label" htmlFor="dot-model">
+                Model
+              </label>
+              <select
+                id="dot-model"
+                value={model}
+                aria-describedby="dot-model-help"
+                onChange={(event) => setModel(event.target.value)}
+              >
+                <option value="">Server default</option>
+                {/* Keeps a saved model selectable if the server stops offering it. */}
+                {[...new Set([...modelChoices, ...(model ? [model] : [])])].map(
+                  (choice) => (
+                    <option key={choice} value={choice}>
+                      {choice[0].toUpperCase() + choice.slice(1)}
+                    </option>
+                  ),
+                )}
+              </select>
+              <p className="muted" id="dot-model-help">
+                Used for this Dot’s chat turns. All Dots share one Claude plan,
+                so larger models use its limit faster. Voice and research keep
+                the server’s model.
+              </p>
             </>
           )}
           {dialog.type === 'dot' && (

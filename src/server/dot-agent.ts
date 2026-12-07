@@ -400,7 +400,7 @@ export class DotAgent extends AbstractAgent {
               registry: claudeToolRegistry,
               config: {
                 executable: claudeCode.executable,
-                model: claudeCode.model,
+                model: dot.model || claudeCode.model,
                 workdir: claudeCode.workdir,
                 mcpOrigin: new URL(this.config.runtimeUrl).origin,
               },

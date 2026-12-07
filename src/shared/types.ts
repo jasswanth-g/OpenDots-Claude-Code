@@ -92,6 +92,8 @@ export interface Dot {
   createdAt: number;
   learningContainerId?: string | null;
   skillDeliveryEnabled?: boolean;
+  /** One of the server's model choices; null uses the server default. */
+  model?: string | null;
 }
 export interface Conversation {
   id: string;
@@ -118,6 +120,8 @@ export interface SetupStatus {
   browser: boolean;
   voice: boolean;
   composio: boolean;
+  /** Models a Dot may pick; empty when the provider has no per-Dot choice. */
+  modelChoices: string[];
   slack: string;
   missing: string[];
 }
