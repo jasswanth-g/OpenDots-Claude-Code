@@ -6,7 +6,11 @@ import {
   type PendingApproval,
 } from '../shared/connection-types.js';
 import type { WorkspaceStore } from './workspace.js';
-import { connectionInput, type ConnectionService } from './connections.js';
+import {
+  claudeServerInput,
+  connectionInput,
+  type ConnectionService,
+} from './connections.js';
 export function connectionRoutes(
   workspace: WorkspaceStore,
   connections: ConnectionService,
@@ -35,15 +39,21 @@ export function connectionRoutes(
   app.get('/dots/:id/connections', (c) =>
     c.json(connections.store.list(requireDot(c.req.param('id')))),
   );
-  app.post('/dots/:id/connections', async (c) =>
-    c.json(
-      await connections.add(
-        requireDot(c.req.param('id')),
-        connectionInput.parse(await c.req.json()),
-      ),
+  app.get('/claude-code-servers', (c) => c.json(connections.claudeServers()));
+  app.post('/dots/:id/connections', async (c) => {
+    const dotId = requireDot(c.req.param('id'));
+    const body: unknown = await c.req.json();
+    const local = body && typeof body === 'object' && 'claudeServer' in body;
+    return c.json(
+      local
+        ? await connections.addClaudeServer(
+            dotId,
+            claudeServerInput.parse(body),
+          )
+        : await connections.add(dotId, connectionInput.parse(body)),
       201,
-    ),
-  );
+    );
+  });
   app.post('/connections/:id/refresh', async (c) =>
     c.json(await connections.refresh(owned(c.req.param('id')).id)),
   );

@@ -12,6 +12,11 @@ export function ConnectionsSection({ dotId }: { dotId: string }) {
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [token, setToken] = useState('');
+  // Local MCP servers already set up in Claude Code on the server's machine.
+  const [claudeServers, setClaudeServers] = useState<
+    { name: string; program: string }[]
+  >([]);
+  const [claudeServer, setClaudeServer] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   useEffect(() => {
@@ -27,6 +32,10 @@ export function ConnectionsSection({ dotId }: { dotId: string }) {
               : 'Could not load connections.',
           ),
       );
+    // Optional: the list is empty when Claude Code is not on the server.
+    void api<{ name: string; program: string }[]>('/claude-code-servers')
+      .then((value) => active && setClaudeServers(value))
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -64,6 +73,24 @@ export function ConnectionsSection({ dotId }: { dotId: string }) {
     setUrl('');
     setToken('');
   };
+  const importable = claudeServers.filter(
+    (server) =>
+      !connections?.some(
+        (item) => item.url === `claude-code:${encodeURIComponent(server.name)}`,
+      ),
+  );
+  const importServer = async () => {
+    const created = await run('import', () =>
+      api<Connection>(
+        `/dots/${encodeURIComponent(dotId)}/connections`,
+        'POST',
+        { name: claudeServer.slice(0, 40), claudeServer },
+      ),
+    );
+    if (!created) return;
+    setConnections((list) => [...(list ?? []), created]);
+    setClaudeServer('');
+  };
   return (
     <fieldset className="space-access-fields connections-fields">
       <legend>Connections</legend>
@@ -79,7 +106,9 @@ export function ConnectionsSection({ dotId }: { dotId: string }) {
             <span>
               <strong>{connection.name}</strong>
               <small>
-                {new URL(connection.url).host}
+                {connection.url.startsWith('claude-code:')
+                  ? 'From Claude Code · runs on this machine'
+                  : new URL(connection.url).host}
                 {connection.hasToken ? ' · token saved' : ''}
               </small>
             </span>
@@ -180,6 +209,38 @@ export function ConnectionsSection({ dotId }: { dotId: string }) {
           </ul>
         </div>
       ))}
+      {importable.length > 0 && (
+        <div className="connection-add">
+          <label className="field-label" htmlFor="claude-server">
+            Import from Claude Code
+          </label>
+          <select
+            id="claude-server"
+            value={claudeServer}
+            aria-describedby="claude-server-help"
+            onChange={(event) => setClaudeServer(event.target.value)}
+          >
+            <option value="">Choose a server</option>
+            {importable.map((server) => (
+              <option key={server.name} value={server.name}>
+                {server.name} ({server.program})
+              </option>
+            ))}
+          </select>
+          <p className="muted" id="claude-server-help">
+            Reuses a local MCP server you already set up in Claude Code. It runs
+            on the OpenDots machine, with the access it has there.
+          </p>
+          <button
+            type="button"
+            className="connection-connect"
+            disabled={!!busy || !claudeServer}
+            onClick={() => void importServer()}
+          >
+            {busy === 'import' ? 'Importing…' : 'Import'}
+          </button>
+        </div>
+      )}
       <div className="connection-add">
         <label className="field-label" htmlFor="connection-name">
           Add an MCP server

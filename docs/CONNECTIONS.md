@@ -10,6 +10,20 @@ Connections give a Dot tools from remote [MCP](https://modelcontextprotocol.io) 
 
 Use **Refresh** after the server adds or changes tools. Your choices for existing tools are kept.
 
+## Import from Claude Code
+
+If [Claude Code](https://code.claude.com) is set up on the machine that runs OpenDots, a Dot can reuse the local MCP servers you already added there, without connecting them again.
+
+1. Open a Dot's settings (**Edit specialist**).
+2. Under **Import from Claude Code**, choose a server and select **Import**.
+
+The list shows the local (stdio) servers in your Claude Code user config, `~/.claude.json`. Remote servers and the connectors on your Claude account are not listed.
+
+- OpenDots stores only the server's name. It reads the command from your Claude Code config each time and starts the server for that one request, so only programs you registered with Claude Code can run.
+- The server runs on the OpenDots machine as the OpenDots user, with whatever access it has there. It gets the environment its Claude Code entry sets, not the OpenDots server's secrets.
+- Tools, approvals and **Refresh** work as for any other connection. If you remove the server from Claude Code, the Dot's calls to it fail.
+- This works with either model provider. It does not work in Docker unless the container has your Claude Code config and the server's program.
+
 ## Approvals
 
 Every tool starts enabled. A tool the server marks as read-only (`readOnlyHint`) runs on its own. Every other tool starts with **Ask first** on.

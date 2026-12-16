@@ -1,3 +1,5 @@
+import { basename } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -12,6 +14,7 @@ import {
 import { connectionTools } from '../src/server/connection-tools.js';
 import { connectionRoutes } from '../src/server/connection-routes.js';
 import type { Connection } from '../src/shared/connection-types.js';
+import type { LocalServer } from '../src/server/claude-code-servers.js';
 const resources: (() => void)[] = [];
 afterEach(() => resources.splice(0).forEach((close) => close()));
 function fixture({ twin = false } = {}) {
@@ -513,4 +516,87 @@ it('runs an approved request once, even under a fresh toolCallId', async () => {
   const replay = await approve('tc2');
   expect(replay.status).toBe(409);
   expect(sent).toHaveBeenCalledOnce();
+});
+
+it('imports a local server by its Claude Code name and runs it as a process', async () => {
+  const workspace = new WorkspaceStore(':memory:', 'owner');
+  resources.push(() => workspace.close());
+  const dot = workspace.dots()[0];
+  process.env.OPENDOTS_TEST_SECRET = 'leak';
+  resources.push(() => delete process.env.OPENDOTS_TEST_SECRET);
+  const servers: Record<string, LocalServer> = {
+    notes: {
+      command: process.execPath,
+      args: [
+        fileURLToPath(
+          new URL('./fixtures/stdio-mcp-server.mjs', import.meta.url),
+        ),
+      ],
+      env: { NOTES_OWNER: 'owner' },
+    },
+  };
+  const connections = new ConnectionService(
+    workspace.connections,
+    undefined,
+    20_000,
+    () => servers,
+  );
+  const routes = connectionRoutes(workspace, connections);
+  const post = (body: unknown) =>
+    routes.request(`/dots/${dot.id}/connections`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  // The picker shows the name and program only.
+  expect(await (await routes.request('/claude-code-servers')).json()).toEqual([
+    { name: 'notes', program: basename(process.execPath) },
+  ]);
+  // Only names from the Claude Code config run; a command cannot be sent in.
+  expect(
+    (await post({ name: 'Evil', claudeServer: 'not-configured' })).status,
+  ).toBe(400);
+  expect(
+    (
+      await post({
+        name: 'Evil',
+        claudeServer: 'notes',
+        command: '/bin/sh',
+      })
+    ).status,
+  ).toBe(400);
+  expect((await post({ name: 'Evil', url: 'claude-code:notes' })).status).toBe(
+    400,
+  );
+  const response = await post({ name: 'Notes', claudeServer: 'notes' });
+  expect(response.status).toBe(201);
+  const connection = (await response.json()) as Connection;
+  expect(connection.url).toBe('claude-code:notes');
+  expect(
+    connection.tools.map((tool) => [tool.name, tool.requiresApproval]),
+  ).toEqual([
+    ['read_note', false],
+    ['write_note', true],
+  ]);
+  expect((await post({ name: 'Again', claudeServer: 'notes' })).status).toBe(
+    400,
+  );
+  // Its own env arrives; the OpenDots server's other variables do not.
+  const result = await connections.call(
+    connections.resolve(dot.id, 'notes__read_note'),
+    { id: '7' },
+  );
+  expect(result).toEqual({
+    isError: false,
+    text: 'note 7 for owner secret=none',
+  });
+  // Removed from Claude Code later: calls fail, nothing else runs.
+  delete servers.notes;
+  expect(
+    (
+      await connections.call(connections.resolve(dot.id, 'notes__read_note'), {
+        id: '7',
+      })
+    ).isError,
+  ).toBe(true);
 });

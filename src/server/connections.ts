@@ -1,4 +1,8 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import {
+  StdioClientTransport,
+  getDefaultEnvironment,
+} from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { z } from 'zod';
@@ -7,6 +11,13 @@ import type {
   ConnectionActionResult,
   ConnectionTool,
 } from '../shared/connection-types.js';
+import {
+  claudeLocalServers,
+  claudeServerName,
+  claudeServerUrl,
+  describeLocalServers,
+  type LocalServers,
+} from './claude-code-servers.js';
 import type { ConnectionStore } from './connection-store.js';
 const MAX_TOOLS = 100;
 const MAX_SCHEMA_BYTES = 16_000;
@@ -31,12 +42,20 @@ export const connectionInput = z
   })
   .strict();
 export type ConnectionInput = z.infer<typeof connectionInput>;
+// A local server is chosen by the name it has in Claude Code, nothing else.
+export const claudeServerInput = z
+  .object({
+    name: z.string().trim().min(1).max(40),
+    claudeServer: z.string().min(1).max(200),
+  })
+  .strict();
+export type ClaudeServerInput = z.infer<typeof claudeServerInput>;
 export type McpTransportFactory = (target: {
   url: string;
   token?: string;
   signal: AbortSignal;
 }) => Transport;
-export const httpTransport: McpTransportFactory = ({ url, token, signal }) =>
+const httpTransport: McpTransportFactory = ({ url, token, signal }) =>
   new StreamableHTTPClientTransport(new URL(url), {
     requestInit: token
       ? { headers: { Authorization: `Bearer ${token}` } }
@@ -50,6 +69,24 @@ export const httpTransport: McpTransportFactory = ({ url, token, signal }) =>
         ]),
       }),
   });
+// Remote servers over HTTP; servers imported from Claude Code as a local
+// process that lives for one request. The process gets the SDK's minimal
+// environment plus what its Claude Code entry sets, never OpenDots secrets.
+const mcpTransport =
+  (localServers: LocalServers): McpTransportFactory =>
+  (target) => {
+    const name = claudeServerName(target.url);
+    if (name === undefined) return httpTransport(target);
+    const server = localServers()[name];
+    if (!server)
+      throw new Error(`"${name}" is no longer set up in Claude Code.`);
+    return new StdioClientTransport({
+      command: server.command,
+      args: server.args,
+      env: { ...getDefaultEnvironment(), ...server.env },
+      stderr: 'ignore',
+    });
+  };
 const listedTool = z.object({
   name: z.string().min(1).max(128),
   title: z.string().optional(),
@@ -144,11 +181,15 @@ const failure = (error: unknown) => {
   return `Could not reach the connected service${error.message ? `: ${error.message.slice(0, 200)}` : '.'}`;
 };
 export class ConnectionService {
+  private transport: McpTransportFactory;
   constructor(
     readonly store: ConnectionStore,
-    private transport: McpTransportFactory = httpTransport,
+    transport?: McpTransportFactory,
     private timeoutMs = 60_000,
-  ) {}
+    private localServers: LocalServers = claudeLocalServers,
+  ) {
+    this.transport = transport ?? mcpTransport(localServers);
+  }
   private async session<T>(
     target: { url: string; token?: string },
     signal: AbortSignal | undefined,
@@ -212,6 +253,25 @@ export class ConnectionService {
       throw new Error(failure(error), { cause: error });
     }
     return this.store.create(dotId, value, tools);
+  }
+  // Local servers from Claude Code this Dot could import.
+  claudeServers() {
+    return describeLocalServers(this.localServers());
+  }
+  async addClaudeServer(dotId: string, input: ClaudeServerInput) {
+    const value = claudeServerInput.parse(input);
+    if (!this.localServers()[value.claudeServer])
+      throw new Error('That server is not set up in Claude Code.');
+    const url = claudeServerUrl(value.claudeServer);
+    if (this.store.list(dotId).some((item) => item.url === url))
+      throw new Error('This Dot already has that server.');
+    let tools: ConnectionTool[];
+    try {
+      tools = await this.discover({ url });
+    } catch (error) {
+      throw new Error(failure(error), { cause: error });
+    }
+    return this.store.create(dotId, { name: value.name, url }, tools);
   }
   async refresh(id: string) {
     const connection = this.store.get(id);
