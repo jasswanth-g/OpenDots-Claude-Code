@@ -104,7 +104,12 @@ it('saves a per-Dot model only from the choices the provider offers', async () =
   const put = (app: ReturnType<typeof fixture>['app'], id: string, b: object) =>
     app.request(`/api/dots/${id}`, request(b, 'PUT'));
   const workspace = await (await app.request('/api/workspace')).json();
-  expect(workspace.setup.modelChoices).toEqual(['opus', 'sonnet', 'haiku']);
+  expect(workspace.setup.modelChoices).toEqual([
+    'fable',
+    'opus',
+    'sonnet',
+    'haiku',
+  ]);
   expect((await put(app, dot.id, { ...body, model: 'opus' })).status).toBe(200);
   expect(ws.dot(dot.id)?.model).toBe('opus');
   // Leaving the model out keeps it; null goes back to the server default.
@@ -524,4 +529,88 @@ it('answers 404, not 503, for a conversation or call that does not exist', async
       /not found|does not belong/,
     );
   }
+});
+
+it('deletes a conversation with everything stored for it, and refuses the ones in use', async () => {
+  const { ws, platform, app } = fixture();
+  const dot = ws.dots()[0];
+  const deleted: unknown[] = [];
+  let failWith: unknown;
+  Object.assign(platform, {
+    intelligence: {
+      deleteThread: async (params: unknown) => {
+        if (failWith) throw failWith;
+        deleted.push(params);
+      },
+    },
+  });
+  const remove = (id: string) =>
+    app.request(`/api/conversations/${id}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+    });
+
+  ws.bindThread('chat', dot.id, 'Chat');
+  ws.bindThread('other', dot.id, 'Other');
+  ws.saveCapture('chat', { text: 'x' });
+  ws.saveCapture('other', { text: 'y' });
+  const call = ws.createCall('chat');
+
+  // A live call blocks the delete; nothing is removed anywhere.
+  const blocked = await remove('chat');
+  expect(blocked.status).toBe(409);
+  expect((await blocked.json()).error).toMatch(/call/i);
+  expect(deleted).toEqual([]);
+  ws.setCall(call.id, 'ended', '');
+
+  // Intelligence failing keeps the local record.
+  failWith = Object.assign(new Error('down'), { status: 500 });
+  expect((await remove('chat')).status).toBe(502);
+  expect(ws.conversations().map((t) => t.id)).toContain('chat');
+
+  failWith = undefined;
+  expect((await remove('chat')).status).toBe(200);
+  expect(deleted).toEqual([
+    { threadId: 'chat', userId: 'owner', agentId: dot.id },
+  ]);
+  expect(ws.conversations().map((t) => t.id)).toEqual(['other']);
+  expect(ws.calls()).toEqual([]);
+  expect(ws.capture('other')).toEqual({ text: 'y' });
+  expect((await remove('chat')).status).toBe(404);
+
+  // Already gone on Intelligence: the local record is still cleared.
+  failWith = Object.assign(new Error('gone'), { status: 404 });
+  expect((await remove('other')).status).toBe(200);
+  expect(ws.conversations()).toEqual([]);
+});
+
+it('refuses to delete a page conversation or one a repeating task runs in', async () => {
+  const { ws, platform, app } = fixture();
+  const dot = ws.dots()[0];
+  Object.assign(platform, { intelligence: { deleteThread: async () => {} } });
+  const remove = (id: string) =>
+    app.request(`/api/conversations/${id}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+    });
+
+  ws.bindThread('page-chat', dot.id, 'Page chat');
+  const page = ws.pages.create(dot.spaceId, { title: 'Notes', content: '' });
+  ws.pages.reserveThread(page.id, dot.id, 'page-chat');
+  const pageChat = await remove('page-chat');
+  expect(pageChat.status).toBe(409);
+  expect((await pageChat.json()).error).toMatch(/page/i);
+
+  ws.bindThread('task-chat', dot.id, 'Task chat');
+  const task = platform.store.createTask('Check the news', 3600);
+  ws.bindTask(task.id, 'task-chat');
+  const taskChat = await remove('task-chat');
+  expect(taskChat.status).toBe(409);
+  expect((await taskChat.json()).error).toMatch(/scheduled task/i);
+  expect(
+    ws
+      .conversations()
+      .map((t) => t.id)
+      .sort(),
+  ).toEqual(['page-chat', 'task-chat']);
 });

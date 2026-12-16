@@ -304,6 +304,50 @@ export class WorkspaceStore {
       throw new Error('Conversation does not belong to this Dot and owner.');
     return thread;
   }
+  // Why a conversation cannot be deleted, or undefined when it can.
+  threadDeleteBlocker(id: string): string | undefined {
+    this.requireThread(id);
+    if (this.db.prepare('SELECT 1 FROM page_threads WHERE threadId=?').get(id))
+      return 'This is a page conversation. Delete the page to remove it.';
+    if (
+      this.db
+        .prepare(
+          "SELECT 1 FROM calls WHERE threadId=? AND status IN ('connecting','active')",
+        )
+        .get(id)
+    )
+      return 'End the call in this conversation first.';
+    return undefined;
+  }
+  threadTasks(id: string): string[] {
+    return this.db
+      .prepare('SELECT taskId FROM task_threads WHERE threadId=?')
+      .all(id)
+      .map((row) => String(row.taskId));
+  }
+  // Removes the conversation and everything stored for it. Irreversible.
+  deleteThread(id: string) {
+    this.requireThread(id);
+    this.db.exec('BEGIN');
+    try {
+      for (const table of [
+        'calls',
+        'captures',
+        'task_threads',
+        'page_reviews',
+        'mcp_approvals',
+        'mcp_actions',
+      ])
+        this.db.prepare(`DELETE FROM ${table} WHERE threadId=?`).run(id);
+      this.db
+        .prepare('DELETE FROM thread_bindings WHERE id=? AND ownerId=?')
+        .run(id, this.ownerId);
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
   bindTask(taskId: string, threadId: string) {
     this.requireThread(threadId);
     this.db

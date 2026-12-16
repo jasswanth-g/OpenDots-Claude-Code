@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
 
 // One Claude Code session per OpenDots conversation (thread). A Dot can hold
 // many conversations at once (page chats, Slack threads, scheduled tasks),
@@ -52,4 +53,30 @@ export class ClaudeSessionStore {
   close() {
     this.db.close();
   }
+}
+
+const stores = new Map<string, ClaudeSessionStore>();
+// One store per database file, shared by Dot turns and conversation deletes.
+export function claudeSessions(path: string) {
+  let store = stores.get(path);
+  if (!store) {
+    store = new ClaudeSessionStore(path);
+    stores.set(path, store);
+  }
+  return store;
+}
+
+// Claude Code files a session's transcript under its config directory, in a
+// folder named after the working directory.
+export function claudeTranscriptPath(
+  workdir: string,
+  sessionId: string,
+  env: Record<string, string | undefined> = process.env,
+) {
+  return join(
+    env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'),
+    'projects',
+    workdir.replace(/[^a-zA-Z0-9]/g, '-'),
+    `${sessionId}.jsonl`,
+  );
 }

@@ -2,7 +2,7 @@ import { setupInputSchema } from './setup-telemetry.js';
 import { pageRoutes } from './page-routes.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { Platform } from './platform.js';
+import { ConversationDeleteBlocked, Platform } from './platform.js';
 import { VoiceService } from './voice.js';
 import {
   learningContainerIdSchema,
@@ -168,6 +168,27 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
       await platform.createConversation(data.data.dotId, data.data.title),
       201,
     );
+  });
+  app.delete('/conversations/:id', async (c) => {
+    const id = c.req.param('id');
+    if (!platform.workspace.conversations().some((item) => item.id === id))
+      return c.json({ error: 'Conversation not found.' }, 404);
+    try {
+      await platform.deleteConversation(id);
+    } catch (error) {
+      if (error instanceof ConversationDeleteBlocked)
+        return c.json({ error: error.message }, 409);
+      return c.json(
+        {
+          error:
+            error instanceof Error
+              ? error.message
+              : 'Could not delete this conversation.',
+        },
+        502,
+      );
+    }
+    return c.json({ ok: true });
   });
   app.get('/conversations/:id/capture', (c) =>
     c.json(platform.workspace.capture(c.req.param('id'))),

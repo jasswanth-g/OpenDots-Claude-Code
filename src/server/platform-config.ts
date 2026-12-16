@@ -37,7 +37,7 @@ export function modelProviderFromEnv(
 
 // Claude Code CLI aliases a Dot can choose. Aliases follow the latest model
 // of each tier, so the list does not go stale like pinned model IDs.
-const CLAUDE_CODE_MODEL_CHOICES = ['opus', 'sonnet', 'haiku'];
+const CLAUDE_CODE_MODEL_CHOICES = ['fable', 'opus', 'sonnet', 'haiku'];
 
 interface ClaudeCodeSettings {
   executable: string;

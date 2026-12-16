@@ -31,16 +31,7 @@ import { browserResponse } from './research.js';
 import { answerObserver, type SetupTelemetry } from './setup-telemetry.js';
 import { bridgeTool, claudeToolRegistry } from './claude-code-mcp.js';
 import { runClaudeCode } from './claude-code-agent.js';
-import { ClaudeSessionStore } from './claude-code-sessions.js';
-const claudeSessionStores = new Map<string, ClaudeSessionStore>();
-function claudeSessions(path: string) {
-  let store = claudeSessionStores.get(path);
-  if (!store) {
-    store = new ClaudeSessionStore(path);
-    claudeSessionStores.set(path, store);
-  }
-  return store;
-}
+import { claudeSessions } from './claude-code-sessions.js';
 const channelError = () => ({
   type: EventType.RUN_ERROR,
   message:

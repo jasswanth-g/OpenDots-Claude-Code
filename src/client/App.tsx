@@ -247,6 +247,31 @@ export function App() {
       setBusy(false);
     }
   };
+  const deleteConversation = async (id: string, title: string) => {
+    if (busy) return;
+    if (
+      !window.confirm(
+        `Delete "${title}"? Its messages are removed for good and cannot be restored.`,
+      )
+    )
+      return;
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/conversations/${id}`, 'DELETE');
+      if (selectedThread === id) {
+        setSelectedThread(undefined);
+        setPendingPrompt(undefined);
+      }
+      await refresh();
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : 'Could not delete the conversation.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
   if (needsAuth)
     return (
       <main className="unlock">
@@ -465,6 +490,7 @@ export function App() {
               setMobile(false);
             }}
             onNew={() => void newConversation()}
+            onDelete={(id, title) => void deleteConversation(id, title)}
           />
         ) : (
           <div className="sidebar-empty">

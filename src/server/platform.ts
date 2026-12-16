@@ -2,6 +2,11 @@ import { ComputerService } from './computer-service.js';
 import { ConnectionService } from './connections.js';
 import { PageService } from './page-service.js';
 import { randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import {
+  claudeSessions,
+  claudeTranscriptPath,
+} from './claude-code-sessions.js';
 import {
   CopilotKitIntelligence,
   CopilotRuntime,
@@ -22,6 +27,7 @@ import {
 import { validateRuntimeScope } from './runtime-scope.js';
 import { learningSelector } from './learning.js';
 import { SetupTelemetry } from './setup-telemetry.js';
+export class ConversationDeleteBlocked extends Error {}
 export class Platform {
   private channelStartupFailed = false;
   readonly setupTelemetry: SetupTelemetry;
@@ -164,6 +170,50 @@ export class Platform {
       );
     }
     return this.workspace.bindThread(id, dotId, title);
+  }
+  // Deletes a conversation for good: its history on Intelligence, the local
+  // record with what hangs off it, and the Claude Code session behind it.
+  async deleteConversation(threadId: string) {
+    const thread = this.workspace.requireThread(threadId);
+    const blocker =
+      this.workspace.threadDeleteBlocker(threadId) ??
+      (this.workspace.threadTasks(threadId).some((id) => {
+        const task = this.store.task(id);
+        return (
+          task &&
+          (task.intervalSeconds || ['queued', 'running'].includes(task.status))
+        );
+      })
+        ? 'A scheduled task runs in this conversation. Stop or remove its schedule first.'
+        : undefined);
+    if (blocker) throw new ConversationDeleteBlocked(blocker);
+    if (this.intelligence) {
+      try {
+        await this.intelligence.deleteThread({
+          threadId,
+          userId: this.workspace.ownerId,
+          agentId: thread.dotId,
+        });
+      } catch (error) {
+        // Already gone there (or never created): still clear the local record.
+        if ((error as { status?: number }).status !== 404)
+          throw new Error(
+            'Intelligence could not delete this conversation. Nothing was removed; try again.',
+            { cause: error },
+          );
+      }
+    }
+    const claudeCode = this.config.claudeCode;
+    if (claudeCode) {
+      const sessions = claudeSessions(claudeCode.sessionsPath);
+      const sessionId = sessions.get(threadId, thread.dotId);
+      sessions.delete(threadId);
+      if (sessionId && /^[0-9a-f-]{36}$/i.test(sessionId))
+        rmSync(claudeTranscriptPath(claudeCode.workdir, sessionId), {
+          force: true,
+        });
+    }
+    this.workspace.deleteThread(threadId);
   }
   async history(threadId: string): Promise<string> {
     this.requireReady();

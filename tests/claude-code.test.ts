@@ -54,7 +54,7 @@ it('reads MODEL_PROVIDER and drops OpenAI requirements for Claude Code', () => {
   });
   expect(status.missing).toEqual([]);
   expect(status.model).toBe(true);
-  expect(status.modelChoices).toEqual(['opus', 'sonnet', 'haiku']);
+  expect(status.modelChoices).toEqual(['fable', 'opus', 'sonnet', 'haiku']);
 });
 
 it('isolates the CLI: no built-in tools, only the per-run MCP server, no owner settings', () => {
@@ -449,4 +449,14 @@ it('reports a CLI failure as a run error without retrying unrelated errors', asy
     message: 'Claude Code: Claude usage limit reached.',
   });
   expect(sessions.get('thread-1', 'dot-1')).toBe('session-1');
+});
+
+it('files a session transcript where Claude Code keeps it', async () => {
+  const { claudeTranscriptPath } =
+    await import('../src/server/claude-code-sessions.js');
+  expect(
+    claudeTranscriptPath('/srv/open.dots/data/claude-code', 'abc', {
+      CLAUDE_CONFIG_DIR: '/cfg',
+    }),
+  ).toBe('/cfg/projects/-srv-open-dots-data-claude-code/abc.jsonl');
 });
