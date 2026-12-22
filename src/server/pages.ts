@@ -2,6 +2,11 @@ import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import {
+  changeSection,
+  SectionError,
+  type SectionMode,
+} from './page-sections.js';
+import {
   pageReviewSchema,
   type PageReviewDraft,
 } from '../shared/page-review.js';
@@ -20,6 +25,16 @@ export const pagePatch = z
     expectedRevision: z.number().int().positive(),
   })
   .strict();
+export const sectionPatch = z
+  .object({
+    section: z.string().trim().min(1).max(160),
+    mode: z.enum(['replace', 'append', 'prepend']),
+    content: z.string().max(100000),
+    // Needed to replace a section; adding to one is safe without it.
+    expectedRevision: z.number().int().positive().optional(),
+  })
+  .strict();
+const MAX_PAGE_CHARS = 100000;
 export interface Page {
   id: string;
   spaceId: string;
@@ -194,6 +209,60 @@ export class Pages {
         .run(threadId, toolCallId, page.id, spaceId, JSON.stringify(draft));
       this.db.exec('COMMIT');
       return { ...page, reviewDraft: draft };
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+  // Changes one section inside a single transaction, so adding a log line to
+  // a long page cannot overwrite what someone else saved a moment before.
+  editSection(
+    spaceId: string,
+    id: string,
+    input: z.input<typeof sectionPatch>,
+  ): Page {
+    const parsed = sectionPatch.safeParse(input);
+    if (!parsed.success)
+      throw new PageError('A section, a mode and content are required.');
+    const data = parsed.data;
+    if (data.mode === 'replace' && data.expectedRevision === undefined)
+      throw new PageError(
+        'Replacing a section needs the page revision you read. Adding to one does not.',
+      );
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const page = this.get(spaceId, id);
+      if (
+        data.expectedRevision !== undefined &&
+        page.revision !== data.expectedRevision
+      )
+        throw new PageError(
+          'This page changed. Read the section again before replacing it.',
+          409,
+        );
+      let content: string;
+      try {
+        content = changeSection(
+          page.content,
+          data.section,
+          data.mode as SectionMode,
+          data.content,
+        );
+      } catch (error) {
+        if (error instanceof SectionError) throw new PageError(error.message);
+        throw error;
+      }
+      if (content.length > MAX_PAGE_CHARS)
+        throw new PageError(
+          `This would take the page past ${MAX_PAGE_CHARS.toLocaleString('en-US')} characters. Move older entries to a child page first.`,
+        );
+      this.db
+        .prepare(
+          'UPDATE pages SET content=?,revision=revision+1,updatedAt=? WHERE id=?',
+        )
+        .run(content, Date.now(), id);
+      this.db.exec('COMMIT');
+      return this.get(spaceId, id);
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
