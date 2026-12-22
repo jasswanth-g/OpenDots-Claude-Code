@@ -1,3 +1,4 @@
+import { googleDocList } from './google-docs.js';
 import { setupInputSchema } from './setup-telemetry.js';
 import { pageRoutes } from './page-routes.js';
 import { Hono } from 'hono';
@@ -8,6 +9,13 @@ import {
   learningContainerIdSchema,
   validateLearningSettings,
 } from '../shared/learning.js';
+const GOOGLE_DOCS_ERROR =
+  'Google Docs must be docs.google.com document links, at most 20.';
+// A bad link gets its own message; everything else keeps the general one.
+const dotError = (error: z.ZodError, fallback: string) =>
+  error.issues.some((issue) => issue.path[0] === 'googleDocs')
+    ? GOOGLE_DOCS_ERROR
+    : fallback;
 const dotSchema = z
   .object({
     name: z.string().trim().min(1).max(40),
@@ -24,6 +32,19 @@ const dotSchema = z
     spaceIds: z.array(z.string().min(1)).min(1).max(100).optional(),
     spaceId: z.string().min(1).optional(),
     model: z.string().min(1).max(100).nullable().optional(),
+    // Stored as canonical links, one per document. Omitted keeps the list.
+    googleDocs: z
+      .array(z.string().max(2048))
+      .max(20)
+      .transform((links, context) => {
+        try {
+          return googleDocList(links);
+        } catch {
+          context.addIssue({ code: 'custom', message: GOOGLE_DOCS_ERROR });
+          return z.NEVER;
+        }
+      })
+      .optional(),
   })
   .strict();
 export function workspaceRoutes(platform: Platform, voice: VoiceService) {
@@ -83,8 +104,10 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
     if (!data.success)
       return c.json(
         {
-          error:
+          error: dotError(
+            data.error,
             'Provide a name, role instructions, and explicit tool permissions.',
+          ),
         },
         400,
       );
@@ -118,6 +141,7 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
         data.data.appsAllowed,
         data.data.composioToolkits,
         data.data.model ?? null,
+        data.data.googleDocs,
       ),
       201,
     );
@@ -125,7 +149,10 @@ export function workspaceRoutes(platform: Platform, voice: VoiceService) {
   app.put('/dots/:id', async (c) => {
     const data = dotSchema.safeParse(await c.req.json().catch(() => null));
     if (!data.success)
-      return c.json({ error: 'Invalid specialist settings.' }, 400);
+      return c.json(
+        { error: dotError(data.error, 'Invalid specialist settings.') },
+        400,
+      );
     const current = platform.workspace.dot(c.req.param('id'));
     if (!current) return c.json({ error: 'Dot not found.' }, 404);
     if (!modelOffered(data.data.model)) return c.json(modelError, 400);

@@ -4,6 +4,7 @@
     "src/{server,browser}/index.ts!",
     "deployment/computers/harden-supervisor.mjs!"
   ],
+  "ignoreBinaries": ["osascript", "plutil"],
   "project": [
     "src/{client,server,browser,shared}/**/*.{ts,tsx}!",
     "src/build/**/*.ts",

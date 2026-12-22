@@ -87,6 +87,8 @@ export interface Dot {
   memoryAllowed: boolean;
   appsAllowed: boolean;
   composioToolkits: string[];
+  /** The only Google Docs this Dot may read, as canonical links. */
+  googleDocs: string[];
   composioSessionId?: string | null;
   composioPolicyHash?: string | null;
   createdAt: number;

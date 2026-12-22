@@ -214,6 +214,8 @@ For remote hosting, configure an HTTPS reverse proxy and the matching `APP_ORIGI
 
 ## Automatic Learning
 
+> The Dot dialog in this build has no **Automatic Learning** section, so the steps below that edit a Dot do not apply in the web app. The server still accepts `learningContainerId` and `skillDeliveryEnabled` on `PUT /api/dots/:id`, and saving a Dot from the dialog keeps whatever is stored.
+
 OpenDots connects [CopilotKit Automatic Learning](https://docs.copilotkit.ai/learning)
 to individual Dots. It uses the server-side Intelligence credential
 (`CPK_INTELLIGENCE_API_KEY` or `INTELLIGENCE_API_KEY`) and optional

@@ -134,6 +134,51 @@ it('saves a per-Dot model only from the choices the provider offers', async () =
   ).toBe(400);
   expect((await put(openai.app, other.id, body)).status).toBe(200);
 });
+it('saves the Google Docs a Dot may read as one canonical link per document', async () => {
+  const { ws, app } = fixture();
+  const dot = ws.dots()[0];
+  const body = {
+    name: dot.name,
+    instructions: dot.instructions,
+    researchAllowed: true,
+    memoryAllowed: true,
+  };
+  const put = (b: object) =>
+    app.request(`/api/dots/${dot.id}`, request(b, 'PUT'));
+  const id = '1CLz6Qn2v_xpTnKOfVOmIY2M_vATW0tiHt6nhORoG_KQ';
+  expect(ws.dot(dot.id)?.googleDocs).toEqual([]);
+  expect(
+    (
+      await put({
+        ...body,
+        googleDocs: [
+          `https://docs.google.com/document/d/${id}/edit?tab=t.abc&usp=sharing`,
+          `https://docs.google.com/document/d/${id}/view`,
+        ],
+      })
+    ).status,
+  ).toBe(200);
+  const saved = [`https://docs.google.com/document/d/${id}/edit?tab=t.abc`];
+  expect(ws.dot(dot.id)?.googleDocs).toEqual(saved);
+  // Leaving the list out keeps it; an empty list removes all access.
+  expect((await put(body)).status).toBe(200);
+  expect(ws.dot(dot.id)?.googleDocs).toEqual(saved);
+  const rejected = await put({
+    ...body,
+    googleDocs: ['https://example.com/document/d/' + id],
+  });
+  expect(rejected.status).toBe(400);
+  expect((await rejected.json()).error).toContain('docs.google.com');
+  expect(ws.dot(dot.id)?.googleDocs).toEqual(saved);
+  expect((await put({ ...body, googleDocs: [] })).status).toBe(200);
+  expect(ws.dot(dot.id)?.googleDocs).toEqual([]);
+  const created = await app.request(
+    '/api/dots',
+    request({ ...body, spaceId: dot.spaceId, googleDocs: saved }),
+  );
+  expect(created.status).toBe(201);
+  expect((await created.json()).googleDocs).toEqual(saved);
+});
 it('supports manual pages without credentials and returns validation, scope and conflict statuses', async () => {
   const { ws, app } = fixture();
   const space = ws.spaces()[0].id;

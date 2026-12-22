@@ -24,6 +24,19 @@ The list shows the local (stdio) servers in your Claude Code user config, `~/.cl
 - Tools, approvals and **Refresh** work as for any other connection. If you remove the server from Claude Code, the Dot's calls to it fail.
 - This works with either model provider. It does not work in Docker unless the container has your Claude Code config and the server's program.
 
+## Google Docs
+
+A Dot can read the Google Docs you list for it, and no others.
+
+1. Open a Dot's settings (**Edit specialist**), or create a Dot.
+2. Under **Google Docs**, paste the `docs.google.com` links, one per line (up to 20), and save.
+
+- Each document must be shared as **Anyone with the link**. OpenDots fetches it from Google directly and never signs in, so a private document is reported as not shared and nothing is read.
+- The Dot is told which documents it has and reads them with its built-in `read_google_doc` tool. A link to any document that is not on the list is refused, even a public one.
+- A listed document is allowed as a whole, every tab. A link that names a tab (`?tab=…`) makes that tab the one read by default.
+- The Dot gets Markdown without pictures; long documents are read in parts. It is read-only, and covers Docs only, not Sheets or Slides.
+- An empty list means no Google Docs access. Changing the list stops that Dot's active turn.
+
 ## Approvals
 
 Every tool starts enabled. A tool the server marks as read-only (`readOnlyHint`) runs on its own. Every other tool starts with **Ask first** on.

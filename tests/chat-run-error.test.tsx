@@ -214,6 +214,7 @@ const props: Parameters<typeof Chat>[0] = {
     memoryAllowed: false,
     appsAllowed: false,
     composioToolkits: [],
+    googleDocs: [],
     createdAt: 0,
   },
   onConsumed: vi.fn(),

@@ -56,6 +56,9 @@ export function WorkspaceDialog({
       ? (dialog.dot?.composioToolkits ?? []).join(', ')
       : '',
   );
+  const [googleDocs, setGoogleDocs] = useState(
+    dialog.type === 'dot' ? (dialog.dot?.googleDocs ?? []).join('\n') : '',
+  );
   const [spaceIds, setSpaceIds] = useState(
     dialog.type === 'dot' ? (dialog.dot?.spaceIds ?? [dialog.spaceId]) : [],
   );
@@ -63,12 +66,6 @@ export function WorkspaceDialog({
     dialog.type === 'dot' ? (dialog.dot?.spaceId ?? dialog.spaceId) : '',
   );
   const [interval, setInterval] = useState('86400');
-  const [learningContainer, setLearningContainer] = useState(
-    dialog.type === 'dot' ? (dialog.dot?.learningContainerId ?? '') : '',
-  );
-  const [skillDelivery, setSkillDelivery] = useState(
-    dialog.type === 'dot' ? (dialog.dot?.skillDeliveryEnabled ?? false) : false,
-  );
   const [model, setModel] = useState(
     dialog.type === 'dot' ? (dialog.dot?.model ?? '') : '',
   );
@@ -166,8 +163,10 @@ export function WorkspaceDialog({
                   .split(',')
                   .map((slug) => slug.trim())
                   .filter(Boolean),
-                learningContainerId: learningContainer.trim() || null,
-                skillDeliveryEnabled: skillDelivery,
+                googleDocs: googleDocs
+                  .split(/\s+/)
+                  .map((link) => link.trim())
+                  .filter(Boolean),
                 // Left out when the server has no choices, to keep what is stored.
                 ...(modelChoices.length ? { model: model || null } : {}),
               };
@@ -385,52 +384,23 @@ export function WorkspaceDialog({
           )}
           {dialog.type === 'dot' && (
             <fieldset className="space-access-fields">
-              <legend>Automatic Learning</legend>
-              <label className="field-label" htmlFor="learning-container">
-                Learning container ID
+              <legend>Google Docs</legend>
+              <label className="field-label" htmlFor="google-docs">
+                Documents this Dot can read
               </label>
-              <input
-                id="learning-container"
-                value={learningContainer}
-                maxLength={64}
-                pattern="[a-z0-9]+(-[a-z0-9]+)*"
-                placeholder="research-workflow"
-                aria-describedby="learning-help"
-                onChange={(event) => {
-                  setLearningContainer(event.target.value);
-                  if (!event.target.value.trim()) setSkillDelivery(false);
-                }}
+              <textarea
+                id="google-docs"
+                rows={3}
+                value={googleDocs}
+                placeholder="https://docs.google.com/document/d/…/edit"
+                aria-describedby="google-docs-help"
+                onChange={(event) => setGoogleDocs(event.target.value)}
               />
-              <p className="muted" id="learning-help">
-                Create this container in your Intelligence project first. New
-                conversations will contribute evidence to it. Leave blank to
-                keep new conversations out of Learning. Existing conversations
-                retain their original assignment.
+              <p className="muted" id="google-docs-help">
+                One link per line, up to 20. The Dot can read these documents
+                and no other Google Doc. Each must be shared as “Anyone with the
+                link”. Leave blank for no Google Docs access.
               </p>
-              <label className="permission-row">
-                <input
-                  type="checkbox"
-                  checked={skillDelivery}
-                  disabled={!learningContainer.trim()}
-                  onChange={(event) => setSkillDelivery(event.target.checked)}
-                />
-                <span>
-                  <strong>Use published skills</strong>
-                  <small>
-                    Load reviewed skills from each conversation’s assigned
-                    container. Enable delivery in Intelligence too. Turning this
-                    off stops skill loading; it does not stop evidence
-                    collection.
-                  </small>
-                </span>
-              </label>
-              <a
-                href="https://docs.copilotkit.ai/learning"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Set up Learning and review skills ↗
-              </a>
             </fieldset>
           )}
           {dialog.type === 'dot' && dialog.dot && (

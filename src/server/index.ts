@@ -12,6 +12,16 @@ import { resolveAppOrigins } from './app-origin.js';
 import { WorkspaceStore } from './workspace.js';
 import { Platform } from './platform.js';
 import {
+  TeamsNotifications,
+  macNotifications,
+  teamsConfigFromEnv,
+} from './teams-notifications.js';
+import {
+  WhatsAppMessages,
+  bridgeMessages,
+  whatsappConfigFromEnv,
+} from './whatsapp-messages.js';
+import {
   agentRunTimeoutMsFromEnv,
   intelligenceApiKeyFromEnv,
   modelProviderFromEnv,
@@ -128,21 +138,64 @@ app.all('/mcp/opendots/:id', claudeToolRegistry.handle);
 app.get('/api/*', (c) => c.json({ error: 'Not found.' }, 404));
 app.use('/*', serveStatic({ root: './dist/client' }));
 app.get('*', serveStatic({ path: './dist/client/index.html' }));
+// Optional Teams drafting from macOS notifications; see docs/TEAMS.md.
+const teamsConfig = teamsConfigFromEnv(process.env, database);
+const teams = teamsConfig
+  ? new TeamsNotifications(
+      teamsConfig,
+      macNotifications(),
+      workspace,
+      platform,
+      (operation, error) =>
+        reportChannelFailure(operation, [safeFailure(error)]),
+    )
+  : undefined;
+// Optional WhatsApp drafting from the bridge's messages.db; see docs/WHATSAPP.md.
+const whatsappConfig = whatsappConfigFromEnv(process.env, database);
+const whatsapp = whatsappConfig
+  ? new WhatsAppMessages(
+      whatsappConfig,
+      bridgeMessages(whatsappConfig.storeDir),
+      workspace,
+      platform,
+      (operation, error) =>
+        reportChannelFailure(operation, [safeFailure(error)]),
+    )
+  : undefined;
 const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
   console.log(`OpenDots template listening on http://${host}:${info.port}`);
   runner.start();
-  void platform
-    .start()
-    .catch((error) =>
-      reportChannelFailure(
-        'Slack Channels activation failed; check setup status',
-        [safeFailure(error)],
-      ),
-    );
+  const started = platform.start();
+  void started.catch((error) =>
+    reportChannelFailure(
+      'Slack Channels activation failed; check setup status',
+      [safeFailure(error)],
+    ),
+  );
+  // Watch only once the runtime is ready to run the drafting turns. The
+  // failure text is this app's own (what to enable), never a provider's.
+  const watch = (name: string, start?: () => void) => {
+    if (start)
+      void started.then(() => {
+        try {
+          start();
+        } catch (error) {
+          reportChannelFailure(`${name} is not being watched`, [
+            error instanceof Error ? error.message : 'unknown error',
+          ]);
+        }
+      });
+  };
+  watch('Teams', teams && (() => teams.start()));
+  watch('WhatsApp', whatsapp && (() => whatsapp.start()));
 });
 const shutdown = createShutdown({
   stopRunner: () => runner.stop(),
-  stopPlatform: () => platform.stop(),
+  stopPlatform: async () => {
+    teams?.stop();
+    whatsapp?.stop();
+    await platform.stop();
+  },
   closeServer: () =>
     new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),

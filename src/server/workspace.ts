@@ -24,12 +24,14 @@ export class WorkspaceStore {
       CREATE TABLE IF NOT EXISTS thread_bindings(id TEXT PRIMARY KEY, dotId TEXT NOT NULL, ownerId TEXT NOT NULL, title TEXT NOT NULL, createdAt INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS task_threads(taskId TEXT PRIMARY KEY, threadId TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS calls(id TEXT PRIMARY KEY, threadId TEXT NOT NULL, startedAt INTEGER NOT NULL, endedAt INTEGER, status TEXT NOT NULL, transcript TEXT NOT NULL, error TEXT);
-      CREATE TABLE IF NOT EXISTS captures(threadId TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS captures(threadId TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS chat_threads(chatKey TEXT PRIMARY KEY, threadId TEXT NOT NULL);`);
     for (const [table, column, definition] of [
       ['dots', 'learningContainerId', 'TEXT'],
       ['dots', 'skillDeliveryEnabled', 'INTEGER NOT NULL DEFAULT 0'],
       ['dots', 'appsAllowed', 'INTEGER NOT NULL DEFAULT 0'],
       ['dots', 'composioToolkits', "TEXT NOT NULL DEFAULT '[]'"],
+      ['dots', 'googleDocs', "TEXT NOT NULL DEFAULT '[]'"],
       ['dots', 'composioSessionId', 'TEXT'],
       ['dots', 'composioPolicyHash', 'TEXT'],
       ['dots', 'model', 'TEXT'],
@@ -118,6 +120,7 @@ export class WorkspaceStore {
         memoryAllowed: !!row.memoryAllowed,
         appsAllowed: !!row.appsAllowed,
         composioToolkits: JSON.parse(String(row.composioToolkits ?? '[]')),
+        googleDocs: JSON.parse(String(row.googleDocs ?? '[]')),
         skillDeliveryEnabled: !!row.skillDeliveryEnabled,
       })) as unknown as Dot[];
   }
@@ -136,6 +139,7 @@ export class WorkspaceStore {
     appsAllowed = false,
     composioToolkits: string[] = [],
     model: string | null = null,
+    googleDocs: string[] = [],
   ): Dot {
     this.validateSpaceAccess(spaceId, spaceIds);
     validateLearningSettings(learningContainerId, skillDeliveryEnabled);
@@ -149,6 +153,7 @@ export class WorkspaceStore {
       memoryAllowed,
       appsAllowed,
       composioToolkits: [...new Set(composioToolkits)].sort(),
+      googleDocs: [...new Set(googleDocs)],
       composioSessionId: null,
       composioPolicyHash: null,
       learningContainerId,
@@ -160,7 +165,7 @@ export class WorkspaceStore {
     try {
       this.db
         .prepare(
-          'INSERT INTO dots (id, spaceId, name, instructions, researchAllowed, memoryAllowed, createdAt, learningContainerId, skillDeliveryEnabled, appsAllowed, composioToolkits, model) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO dots (id, spaceId, name, instructions, researchAllowed, memoryAllowed, createdAt, learningContainerId, skillDeliveryEnabled, appsAllowed, composioToolkits, model, googleDocs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
         .run(
           dot.id,
@@ -175,6 +180,7 @@ export class WorkspaceStore {
           +appsAllowed,
           JSON.stringify(dot.composioToolkits),
           model,
+          JSON.stringify(dot.googleDocs),
         );
       for (const id of dot.spaceIds)
         this.db.prepare('INSERT INTO dot_spaces VALUES (?, ?)').run(dot.id, id);
@@ -214,6 +220,8 @@ export class WorkspaceStore {
       skillDeliveryEnabled?: boolean;
       /** Omitted keeps the current model; null clears it. */
       model?: string | null;
+      /** Omitted keeps the current list. */
+      googleDocs?: string[];
     },
   ): Dot {
     const current = this.dot(id);
@@ -232,7 +240,7 @@ export class WorkspaceStore {
     try {
       this.db
         .prepare(
-          'UPDATE dots SET name=?, instructions=?, researchAllowed=?, memoryAllowed=?, learningContainerId=?, skillDeliveryEnabled=?, appsAllowed=?, composioToolkits=?, model=? WHERE id=?',
+          'UPDATE dots SET name=?, instructions=?, researchAllowed=?, memoryAllowed=?, learningContainerId=?, skillDeliveryEnabled=?, appsAllowed=?, composioToolkits=?, model=?, googleDocs=? WHERE id=?',
         )
         .run(
           patch.name,
@@ -244,6 +252,7 @@ export class WorkspaceStore {
           +patch.appsAllowed,
           JSON.stringify([...new Set(patch.composioToolkits)].sort()),
           patch.model === undefined ? (current.model ?? null) : patch.model,
+          JSON.stringify([...new Set(patch.googleDocs ?? current.googleDocs)]),
           id,
         );
       this.db
@@ -297,6 +306,21 @@ export class WorkspaceStore {
         value.learningContainerId ?? null,
       );
     return value;
+  }
+  // The conversation that holds drafts for one watched chat (Teams or
+  // WhatsApp), keyed by app and chat.
+  chatThread(chatKey: string) {
+    const row = this.db
+      .prepare('SELECT threadId FROM chat_threads WHERE chatKey=?')
+      .get(chatKey);
+    return row ? String(row.threadId) : undefined;
+  }
+  bindChatThread(chatKey: string, threadId: string) {
+    this.db
+      .prepare(
+        'INSERT INTO chat_threads VALUES (?, ?) ON CONFLICT(chatKey) DO UPDATE SET threadId=excluded.threadId',
+      )
+      .run(chatKey, threadId);
   }
   requireThread(id: string, dotId?: string): Conversation {
     const thread = this.conversations().find((thread) => thread.id === id);
