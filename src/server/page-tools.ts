@@ -2,11 +2,8 @@ import { defineTool } from '@copilotkit/runtime/v2';
 import { z } from 'zod';
 import type { WorkspaceStore } from './workspace.js';
 import { pageInput, pagePatch, sectionPatch } from './pages.js';
-import { outline, readSection } from './page-sections.js';
+import { outline, viewContent } from './page-sections.js';
 
-// Longer pages are read a section at a time: a tool result of about this size
-// reaches the model whole, while a page of 80,000 characters does not.
-const READ_CHARS = 20000;
 export function pageAccess(
   workspace: WorkspaceStore,
   spaceId: string,
@@ -42,33 +39,15 @@ export function pageAccess(
         ),
     read: (id: string, requested?: string) =>
       linked(workspace.pages.get(resolve(requested), id)),
-    // A short page whole, with its outline. A long one as its outline alone,
-    // or one section of it (in parts, if the section is long too).
     view: (
       id: string,
       options: { section?: string; offset?: number },
       requested?: string,
     ) => {
-      const page = linked(workspace.pages.get(resolve(requested), id));
-      const { content, ...details } = page;
-      const sections = outline(content);
-      if (options.section !== undefined) {
-        const part = readSection(
-          content,
-          options.section,
-          options.offset ?? 0,
-          READ_CHARS,
-        );
-        return { ...details, section: options.section, ...part };
-      }
-      if (content.length <= READ_CHARS)
-        return { ...details, content, outline: sections };
-      return {
-        ...details,
-        totalChars: content.length,
-        outline: sections,
-        note: `This page is ${content.length} characters, too long to return whole. Read one section with the section argument, such as "## Open".`,
-      };
+      const { content, ...details } = linked(
+        workspace.pages.get(resolve(requested), id),
+      );
+      return { ...details, ...viewContent(content, options) };
     },
     editSection: (
       id: string,

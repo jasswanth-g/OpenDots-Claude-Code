@@ -1,7 +1,7 @@
 import { pageReviewSchema } from '../shared/page-review.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { PageError, pageInput, pagePatch } from './pages.js';
+import { PageError, pageInput, pagePatch, sectionPatch } from './pages.js';
 import type { Platform } from './platform.js';
 export function pageRoutes(platform: Platform) {
   const app = new Hono();
@@ -91,6 +91,22 @@ export function pageRoutes(platform: Platform) {
       );
     return c.json(
       platform.workspace.pages.update(
+        c.req.param('spaceId'),
+        c.req.param('id'),
+        data.data,
+      ),
+    );
+  });
+  // Adds to or rewrites one section; see edit_space_page_section.
+  app.post('/spaces/:spaceId/pages/:id/sections', async (c) => {
+    const data = sectionPatch.safeParse(await c.req.json().catch(() => null));
+    if (!data.success)
+      return c.json(
+        { error: 'A section, a mode and content are required.' },
+        400,
+      );
+    return c.json(
+      platform.workspace.pages.editSection(
         c.req.param('spaceId'),
         c.req.param('id'),
         data.data,

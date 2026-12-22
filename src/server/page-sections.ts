@@ -140,3 +140,27 @@ export function changeSection(
   // One blank line under the heading and before the next one.
   return `${content.slice(0, found.bodyStart)}${found.start === found.bodyStart ? '' : '\n'}${body}${body ? (after ? '\n\n' : '\n') : after ? '\n' : ''}${after}`;
 }
+
+// Longer pages are read a section at a time: a tool result of about this size
+// reaches the model whole, while a page of 80,000 characters does not.
+const READ_CHARS = 20000;
+
+// What a reader gets for a page: a short page whole, with its outline; a long
+// one as its outline alone, or one section of it (in parts, if that is long).
+export function viewContent(
+  content: string,
+  options: { section?: string; offset?: number },
+) {
+  if (options.section !== undefined)
+    return {
+      section: options.section,
+      ...readSection(content, options.section, options.offset ?? 0, READ_CHARS),
+    };
+  const sections = outline(content);
+  if (content.length <= READ_CHARS) return { content, outline: sections };
+  return {
+    totalChars: content.length,
+    outline: sections,
+    note: `This page is ${content.length} characters, too long to return whole. Read one section with the section argument, such as "## Open".`,
+  };
+}
