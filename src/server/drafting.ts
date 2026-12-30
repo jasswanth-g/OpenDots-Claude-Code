@@ -2,15 +2,17 @@ import { execFile } from 'node:child_process';
 import { DEFAULT_AGENT_RUN_TIMEOUT_MS } from './platform-config.js';
 import type { Platform } from './platform.js';
 import type { WorkspaceStore } from './workspace.js';
+import type { IncomingLine } from '../shared/messenger-types.js';
 
 // Shared by the Teams and WhatsApp watchers: a burst of messages from one
 // chat is collected, the Messenger Dot is asked for a draft in that chat's own
-// conversation, and a banner says when a draft is ready. Nothing is sent.
+// conversation, the draft is kept for the Messenger page, and a banner says
+// when it is ready. Nothing is sent here: only the owner sends, from that page.
 
 type Assistant = Pick<Platform, 'createConversation' | 'turn'>;
 type Workspace = Pick<
   WorkspaceStore,
-  'requireThread' | 'chatThread' | 'bindChatThread'
+  'requireThread' | 'chatThread' | 'bindChatThread' | 'addDraft' | 'closeDrafts'
 >;
 export type Banner = (title: string, text: string) => void;
 
@@ -41,7 +43,13 @@ export interface DrafterOptions<T> {
   debounceMs: number;
   // The prompt for one burst; it runs when the burst settles.
   prompt: (label: string, batch: T[]) => string;
+  // The burst as the Messenger page shows it above the draft.
+  incoming: (label: string, batch: T[]) => IncomingLine[];
 }
+
+const SKIPPED = /^\s*Skipped:\s*/i;
+// The Dot is asked for the reply alone, but may still label it.
+const LABEL = /^\s*(\*\*)?draft( reply)?:(\*\*)?\s*/i;
 
 export class Drafter<T> {
   private queue: Promise<void> = Promise.resolve();
@@ -73,11 +81,13 @@ export class Drafter<T> {
     this.pending.set(key, entry);
   }
 
-  // The owner answered in that chat themselves, so a draft is moot.
+  // The owner answered in that chat themselves, so a draft is moot: the one
+  // being collected and the one waiting on the Messenger page.
   cancel(key: string) {
     const entry = this.pending.get(key);
     if (entry) clearTimeout(entry.timer);
     this.pending.delete(key);
+    this.workspace.closeDrafts(key, 'answered');
   }
 
   stop() {
@@ -93,10 +103,20 @@ export class Drafter<T> {
       AbortSignal.timeout(DEFAULT_AGENT_RUN_TIMEOUT_MS),
       { opendotsSource: this.options.source },
     );
-    if (this.options.banner && !/^\s*Skipped:/i.test(reply))
+    const skipped = SKIPPED.test(reply);
+    this.workspace.addDraft({
+      app: this.options.app === 'Teams' ? 'teams' : 'whatsapp',
+      chatKey: key,
+      chatName: label,
+      incoming: this.options.incoming(label, batch),
+      text: reply.replace(skipped ? SKIPPED : LABEL, '').trim(),
+      status: skipped ? 'skipped' : 'waiting',
+      threadId,
+    });
+    if (this.options.banner && !skipped)
       this.banner(
         `${this.options.app} draft ready`,
-        `${label} · open OpenDots`,
+        `${label} · open Messenger in OpenDots`,
       );
   }
 

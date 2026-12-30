@@ -10,6 +10,9 @@ import { configured, type Config } from './research.js';
 import type { Platform } from './platform.js';
 import { VoiceService } from './voice.js';
 import { workspaceRoutes } from './workspace-routes.js';
+import { messengerRoutes, type MessengerOptions } from './messenger-routes.js';
+import type { ClaudeCatalogEntry } from '../shared/claude-catalog-types.js';
+import type { WhatsAppStatus } from '../shared/whatsapp-types.js';
 const interval = z.number().int().min(60).max(31_536_000).nullable();
 export interface AppOptions {
   store: Store;
@@ -18,6 +21,14 @@ export interface AppOptions {
   ownerToken?: string;
   origin?: string | string[];
   platform?: Platform;
+  whatsapp?: {
+    status: () => Promise<WhatsAppStatus>;
+    start: () => Promise<void>;
+    stop: () => void;
+  };
+  // What the Messenger page may send to; without it the page only lists.
+  messenger?: MessengerOptions;
+  claudeCatalog?: () => Promise<ClaudeCatalogEntry[]>;
 }
 export function createApp({
   store,
@@ -26,6 +37,9 @@ export function createApp({
   ownerToken,
   origin,
   platform,
+  whatsapp,
+  messenger,
+  claudeCatalog,
 }: AppOptions) {
   const app = new Hono();
   app.use(
@@ -95,6 +109,26 @@ export function createApp({
     app.route(
       '/api',
       connectionRoutes(platform.workspace, platform.connections),
+    );
+  if (platform)
+    app.route('/api', messengerRoutes(platform.workspace, messenger));
+  if (whatsapp) {
+    app.get('/api/whatsapp', async (c) => c.json(await whatsapp.status()));
+    // Start builds the bridge first, which can take minutes: answer at once
+    // and let the screen watch the phase.
+    app.post('/api/whatsapp/start', async (c) => {
+      void whatsapp.start();
+      await new Promise((done) => setTimeout(done, 50));
+      return c.json(await whatsapp.status());
+    });
+    app.post('/api/whatsapp/stop', async (c) => {
+      whatsapp.stop();
+      return c.json(await whatsapp.status());
+    });
+  }
+  if (claudeCatalog)
+    app.get('/api/claude-code-catalog', async (c) =>
+      c.json(await claudeCatalog()),
     );
   const voice = platform ? new VoiceService(platform) : undefined;
   if (platform && voice) app.route('/api', workspaceRoutes(platform, voice));

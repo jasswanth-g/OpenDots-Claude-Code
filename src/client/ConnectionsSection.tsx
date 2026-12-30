@@ -1,5 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { PlugZap, RefreshCw, Trash2 } from 'lucide-react';
+import type { ClaudeCatalogEntry } from '../shared/claude-catalog-types';
 import type { Connection } from '../shared/connection-types';
 import { api } from './api';
 // Lives inside the Dot form, so it saves immediately through its own
@@ -17,6 +18,8 @@ export function ConnectionsSection({ dotId }: { dotId: string }) {
     { name: string; program: string }[]
   >([]);
   const [claudeServer, setClaudeServer] = useState('');
+  // Everything Claude Code can see: yours, plugins' and account connectors.
+  const [catalog, setCatalog] = useState<ClaudeCatalogEntry[]>();
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   useEffect(() => {
@@ -36,6 +39,9 @@ export function ConnectionsSection({ dotId }: { dotId: string }) {
     void api<{ name: string; program: string }[]>('/claude-code-servers')
       .then((value) => active && setClaudeServers(value))
       .catch(() => {});
+    void api<ClaudeCatalogEntry[]>('/claude-code-catalog')
+      .then((value) => active && setCatalog(value))
+      .catch(() => active && setCatalog([]));
     return () => {
       active = false;
     };
@@ -79,6 +85,24 @@ export function ConnectionsSection({ dotId }: { dotId: string }) {
         (item) => item.url === `claude-code:${encodeURIComponent(server.name)}`,
       ),
   );
+  const hasEntry = (entry: ClaudeCatalogEntry) =>
+    connections?.some((item) =>
+      entry.kind === 'local'
+        ? item.url === `claude-code:${encodeURIComponent(entry.name)}`
+        : item.url === entry.url,
+    );
+  const useEntry = async (entry: ClaudeCatalogEntry) => {
+    const created = await run(`catalog:${entry.name}`, () =>
+      api<Connection>(
+        `/dots/${encodeURIComponent(dotId)}/connections`,
+        'POST',
+        entry.kind === 'local'
+          ? { name: entry.name.slice(0, 40), claudeServer: entry.name }
+          : { name: entry.name.slice(0, 40), url: entry.url },
+      ),
+    );
+    if (created) setConnections((list) => [...(list ?? []), created]);
+  };
   const importServer = async () => {
     const created = await run('import', () =>
       api<Connection>(
@@ -209,7 +233,48 @@ export function ConnectionsSection({ dotId }: { dotId: string }) {
           </ul>
         </div>
       ))}
-      {importable.length > 0 && (
+      {catalog && catalog.length > 0 && (
+        <div className="connection-add">
+          <span className="field-label">Available in Claude Code</span>
+          <p className="muted">
+            Everything Claude Code can use: servers you set up, ones from
+            plugins and your Claude account’s connectors. Connectors from your
+            Claude account sign in through Claude, so OpenDots may be refused
+            when it tries them; add a token above if the service gives you one.
+          </p>
+          <ul className="catalog-list">
+            {catalog.map((entry) => (
+              <li key={entry.name}>
+                <span>
+                  <strong>{entry.name}</strong>
+                  <small>
+                    {entry.kind === 'local'
+                      ? `Runs on this machine · ${entry.program}`
+                      : entry.kind === 'account'
+                        ? 'Claude account connector'
+                        : (entry.url && new URL(entry.url).host) || 'Remote'}
+                    {entry.health === 'needs_auth' ? ' · needs sign-in' : ''}
+                    {entry.health === 'failed' ? ' · not responding' : ''}
+                  </small>
+                </span>
+                {hasEntry(entry) ? (
+                  <em>Added</em>
+                ) : (
+                  <button
+                    type="button"
+                    className="connection-connect"
+                    disabled={!!busy}
+                    onClick={() => void useEntry(entry)}
+                  >
+                    {busy === `catalog:${entry.name}` ? 'Adding…' : 'Add'}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {!catalog?.length && importable.length > 0 && (
         <div className="connection-add">
           <label className="field-label" htmlFor="claude-server">
             Import from Claude Code

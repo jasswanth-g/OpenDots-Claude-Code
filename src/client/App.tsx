@@ -12,6 +12,8 @@ import {
   Folder,
   Menu,
   MessageCircle,
+  MessagesSquare,
+  PlugZap,
   Monitor,
   MoreHorizontal,
   Pause,
@@ -20,6 +22,7 @@ import {
   Plus,
   Search,
   Settings2,
+  SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
@@ -42,6 +45,10 @@ import {
 } from './poll-notice';
 import { Mascot } from './Mascot';
 import { Chat } from './Chat';
+import { ConnectionsScreen } from './ConnectionsScreen';
+import { DotSettingsScreen } from './DotSettingsScreen';
+import { MessengerScreen } from './MessengerScreen';
+import type { MessengerInbox } from '../shared/messenger-types';
 import { ThreadList } from './ThreadList';
 import { ResultPane } from './ResultPane';
 import { TaskRow } from './TaskPresentation';
@@ -62,9 +69,18 @@ export function App() {
   const [workspace, setWorkspace] = useState<WorkspaceState>();
   const [selectedDot, setSelectedDot] = useState('');
   const [selectedThread, setSelectedThread] = useState<string>();
-  const [view, rawSetView] = useState<'chat' | 'tasks' | 'memories' | 'space'>(
-    'chat',
-  );
+  const [view, rawSetView] = useState<
+    | 'chat'
+    | 'tasks'
+    | 'memories'
+    | 'space'
+    | 'connections'
+    | 'dotsettings'
+    | 'messenger'
+  >('chat');
+  const [waitingDrafts, setWaitingDrafts] = useState(0);
+  // The Messenger's Dot lives on the Messenger page, not among the Dots.
+  const [messengerDotId, setMessengerDotId] = useState('');
   const dirtyPage = useRef(false);
   const [spaceId, setSpaceId] = useState('');
   const [pageId, setPageId] = useState<string>();
@@ -157,6 +173,19 @@ export function App() {
     const timer = setInterval(() => void refresh(), 3000);
     return () => clearInterval(timer);
   }, [refresh]);
+  // The count on the Messenger icon, while another page is open.
+  useEffect(() => {
+    const load = () =>
+      void api<MessengerInbox>('/messenger')
+        .then((inbox) => {
+          setWaitingDrafts(inbox.waiting.length);
+          setMessengerDotId(inbox.dotId);
+        })
+        .catch(() => {});
+    load();
+    const timer = setInterval(load, 15_000);
+    return () => clearInterval(timer);
+  }, []);
   useEffect(() => {
     setCapture(undefined);
     if (!selectedThread) return;
@@ -197,8 +226,17 @@ export function App() {
       return false;
     }
   };
+  const shownDots = (workspace?.dots ?? []).filter(
+    (item) => item.id !== messengerDotId,
+  );
+  const shownConversations = (workspace?.conversations ?? []).filter(
+    (item) => item.dotId !== messengerDotId,
+  );
+  // The Messenger's Dot is selected only by opening one of its draft
+  // conversations from the Messenger page.
   const dot =
     workspace?.dots.find((item) => item.id === selectedDot) ??
+    shownDots[0] ??
     workspace?.dots[0];
   const thread = workspace?.conversations.find(
     (item) => item.id === selectedThread && item.dotId === dot?.id,
@@ -362,12 +400,41 @@ export function App() {
         >
           <Folder size={18} />
         </button>
-        <button aria-label="Open activity" onClick={() => setView('tasks')}>
-          <Clock3 size={18} />
-        </button>
+        {(
+          [
+            ['tasks', 'Scheduled & activity', Clock3],
+            ['memories', 'Memories', BookOpen],
+            ['dotsettings', 'Dot settings', SlidersHorizontal],
+            ['connections', 'Connections', PlugZap],
+            ['messenger', 'Messenger', MessagesSquare],
+          ] as const
+        ).map(([id, label, Icon]) => (
+          <button
+            key={id}
+            className={view === id ? 'rail-active' : ''}
+            aria-label={label}
+            title={label}
+            aria-current={view === id ? 'page' : undefined}
+            onClick={() => {
+              setView(id);
+              setMobile(false);
+            }}
+          >
+            <Icon size={18} />
+            {id === 'messenger' && waitingDrafts > 0 && (
+              <span
+                className="rail-badge"
+                aria-label={`${waitingDrafts} drafts waiting`}
+              >
+                {waitingDrafts > 9 ? '9+' : waitingDrafts}
+              </span>
+            )}
+          </button>
+        ))}
         <button
           className="rail-settings"
-          aria-label="Open settings"
+          aria-label="Settings & setup"
+          title="Settings & setup"
           onClick={() => setDialog({ type: 'settings' })}
         >
           <Settings2 size={18} />
@@ -429,7 +496,7 @@ export function App() {
           </button>
         </div>
         <nav className="dots-nav" aria-label="Dots">
-          {workspace.dots.map((item) => (
+          {shownDots.map((item) => (
             <div className="dot-nav-row" key={item.id}>
               <button
                 className={`dot-nav ${dot.id === item.id && view === 'chat' ? 'active' : ''}`}
@@ -440,15 +507,6 @@ export function App() {
               >
                 <Mascot identity={item.id} name={item.name} small decorative />
                 <span>{item.name}</span>
-              </button>
-              <button
-                className="icon-button dot-settings"
-                aria-label={`Edit ${item.name} settings`}
-                onClick={() =>
-                  setDialog({ type: 'dot', dot: item, spaceId: item.spaceId })
-                }
-              >
-                <MoreHorizontal size={15} />
               </button>
             </div>
           ))}
@@ -477,8 +535,8 @@ export function App() {
         {configured ? (
           <ThreadList
             dotId={dot.id}
-            dots={workspace.dots}
-            local={workspace.conversations}
+            dots={shownDots}
+            local={shownConversations}
             selected={view === 'chat' ? selectedThread : undefined}
             onSelect={(id) => {
               const conversation = workspace.conversations.find(
@@ -498,37 +556,6 @@ export function App() {
           </div>
         )}
         <div className="sidebar-bottom">
-          <button
-            className={`nav-item ${view === 'tasks' ? 'active' : ''}`}
-            onClick={() => {
-              setView('tasks');
-              setMobile(false);
-            }}
-          >
-            <Clock3 size={17} />
-            <span>Scheduled & activity</span>
-            {state.tasks.length > 0 && <small>{state.tasks.length}</small>}
-          </button>
-          <button
-            className={`nav-item ${view === 'memories' ? 'active' : ''}`}
-            onClick={() => {
-              setView('memories');
-              setMobile(false);
-            }}
-          >
-            <BookOpen size={17} />
-            <span>Memories</span>
-            {state.memories.length > 0 && (
-              <small>{state.memories.length}</small>
-            )}
-          </button>
-          <button
-            className="nav-item"
-            onClick={() => setDialog({ type: 'settings' })}
-          >
-            <Settings2 size={17} />
-            <span>Settings & setup</span>
-          </button>
           <a
             className="nav-item"
             href="https://github.com/CopilotKit/OpenDots"
@@ -567,7 +594,13 @@ export function App() {
                   ? 'Activity'
                   : view === 'space'
                     ? 'Pages'
-                    : 'Memories'}
+                    : view === 'connections'
+                      ? 'Connections'
+                      : view === 'dotsettings'
+                        ? 'Dot settings'
+                        : view === 'messenger'
+                          ? 'Messenger'
+                          : 'Memories'}
             </strong>
           </div>
           <div className="top-actions">
@@ -793,6 +826,34 @@ export function App() {
               />
             )}
           </div>
+        ) : view === 'connections' ? (
+          <ConnectionsScreen dots={workspace.dots} initialDotId={dot.id} />
+        ) : view === 'dotsettings' ? (
+          <DotSettingsScreen
+            dots={workspace.dots}
+            initialDotId={dot.id}
+            state={state}
+            workspace={workspace}
+            mutate={mutate}
+          />
+        ) : view === 'messenger' ? (
+          <MessengerScreen
+            dots={workspace.dots}
+            onInbox={(inbox) => {
+              setWaitingDrafts(inbox.waiting.length);
+              setMessengerDotId(inbox.dotId);
+            }}
+            onOpenConversation={(id) => {
+              const conversation = workspace.conversations.find(
+                (item) => item.id === id,
+              );
+              if (!conversation) return false;
+              setSelectedDot(conversation.dotId);
+              setSelectedThread(id);
+              setView('chat');
+              return true;
+            }}
+          />
         ) : (
           <main className="main-content">
             <div className="page-heading">

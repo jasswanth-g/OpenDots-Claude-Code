@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   TeamsNotifications,
-  teamsConfigFromEnv,
   type NotificationSource,
   type TeamsConfig,
   type TeamsNotification,
@@ -28,6 +27,7 @@ function fixture(initial: TeamsNotification[] = [], lastId = 0) {
   const dir = mkdtempSync(join(tmpdir(), 'opendots-teams-'));
   const config: TeamsConfig = {
     dotId: 'dot',
+    people: [],
     stateFile: join(dir, 'teams-notifications.json'),
     notify: true,
   };
@@ -80,29 +80,20 @@ function fixture(initial: TeamsNotification[] = [], lastId = 0) {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 15));
 afterEach(() => vi.useRealTimers());
 
-describe('Teams configuration', () => {
-  it('is off without a Dot and puts its state next to the database', () => {
-    expect(teamsConfigFromEnv({}, 'data/x.sqlite')).toBeUndefined();
-    expect(
-      teamsConfigFromEnv(
-        { TEAMS_DOT_ID: 'd', TEAMS_NOTIFY: 'off' },
-        'data/x.sqlite',
-      ),
-    ).toEqual({
-      dotId: 'd',
-      stateFile: 'data/teams-notifications.json',
-      notify: false,
-    });
-    expect(
-      teamsConfigFromEnv(
-        { TEAMS_DOT_ID: 'd', TEAMS_NOTIFY: 'macos' },
-        ':memory:',
-      )?.stateFile,
-    ).toBe('data/teams-notifications.json');
-  });
-});
-
 describe('Teams notifications', () => {
+  it('drafts only for the people named, when a list is given', async () => {
+    const f = fixture([], 1);
+    f.config.people = ['asha'];
+    f.teams.start(false);
+    f.arrive(note(2, 'Ravi', 'Hello'), note(3, 'Asha', 'Status?'));
+    f.teams.poll();
+    await vi.waitFor(() => expect(f.assistant.turn).toHaveBeenCalledTimes(1));
+    expect(f.assistant.createConversation).toHaveBeenCalledWith(
+      'dot',
+      'Teams: Asha',
+    );
+  });
+
   it('starts from now on the first run and does not replay old messages', async () => {
     const f = fixture([note(5, 'Asha', 'old message')]);
     f.teams.start(false);
@@ -143,7 +134,7 @@ describe('Teams notifications', () => {
     await vi.waitFor(() =>
       expect(f.notify).toHaveBeenCalledWith(
         'Teams draft ready',
-        'Asha · open OpenDots',
+        'Asha · open Messenger in OpenDots',
       ),
     );
   });

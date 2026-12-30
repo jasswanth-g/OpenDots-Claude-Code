@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   WhatsAppMessages,
   bridgeMessages,
-  whatsappConfigFromEnv,
+  bridgeChats,
   type MessageSource,
   type WhatsAppConfig,
   type WhatsAppMessage,
@@ -118,33 +118,6 @@ function fixture(
 const settle = () => new Promise((resolve) => setTimeout(resolve, 15));
 afterEach(() => vi.useRealTimers());
 
-describe('WhatsApp configuration', () => {
-  it('is off without a Dot and insists on the store and the chats once on', () => {
-    expect(whatsappConfigFromEnv({}, 'data/x.sqlite')).toBeUndefined();
-    expect(() => whatsappConfigFromEnv({ WHATSAPP_DOT_ID: 'd' }, 'x')).toThrow(
-      'WHATSAPP_STORE_DIR and WHATSAPP_CHATS',
-    );
-    const env = {
-      WHATSAPP_DOT_ID: 'd',
-      WHATSAPP_STORE_DIR: '/store',
-      WHATSAPP_CHATS: ' Asha , 91980@s.whatsapp.net ,',
-    };
-    expect(whatsappConfigFromEnv(env, 'data/x.sqlite')).toMatchObject({
-      dotId: 'd',
-      storeDir: '/store',
-      chats: ['Asha', '91980@s.whatsapp.net'],
-      groups: 'mentioned',
-      stateFile: 'data/whatsapp-messages.json',
-    });
-    expect(
-      whatsappConfigFromEnv({ ...env, WHATSAPP_GROUPS: 'off' }, 'x')?.groups,
-    ).toBe('off');
-    expect(() =>
-      whatsappConfigFromEnv({ ...env, WHATSAPP_GROUPS: 'all' }, 'x'),
-    ).toThrow('mentioned or off');
-  });
-});
-
 describe('WhatsApp messages', () => {
   it('starts from now on the first run and does not replay old messages', async () => {
     const f = fixture([msg(5, ASHA, 'Asha', 'old')]);
@@ -190,7 +163,7 @@ describe('WhatsApp messages', () => {
     await vi.waitFor(() =>
       expect(f.banner).toHaveBeenCalledWith(
         'WhatsApp draft ready',
-        'Asha · open OpenDots',
+        'Asha · open Messenger in OpenDots',
       ),
     );
   });
@@ -326,6 +299,49 @@ describe('WhatsApp messages', () => {
     f.watcher.stop();
   });
 
+  it('keeps the draft for the Messenger page, without the label, and a skip with its reason', async () => {
+    const f = fixture([], { lastRowid: 1 });
+    f.arrive(msg(2, ASHA, 'Asha', 'Can you share the status?'));
+    f.watcher.poll();
+    await vi.waitFor(() => expect(f.workspace.waitingDrafts()).toHaveLength(1));
+    expect(f.workspace.waitingDrafts()[0]).toMatchObject({
+      app: 'whatsapp',
+      chatKey: `whatsapp:${ASHA}`,
+      chatName: 'Asha',
+      incoming: [{ from: 'Asha', text: 'Can you share the status?' }],
+      text: 'Yes, will share today.',
+      threadId: 'thread-1',
+    });
+    f.assistant.turn.mockResolvedValue('Skipped: not for me.');
+    f.arrive(msg(3, ASHA, 'Asha', 'ok'));
+    f.watcher.poll();
+    await vi.waitFor(() => expect(f.workspace.recentDrafts()).toHaveLength(1));
+    expect(f.workspace.recentDrafts()[0]).toMatchObject({
+      status: 'skipped',
+      text: 'not for me.',
+    });
+    // A skip does not take the place of the draft that is still waiting.
+    expect(f.workspace.waitingDrafts()).toHaveLength(1);
+  });
+
+  it('replaces the waiting draft with a newer one, and closes it when the owner answers', async () => {
+    const f = fixture([], { lastRowid: 1 });
+    f.arrive(msg(2, ASHA, 'Asha', 'Status?'));
+    f.watcher.poll();
+    await vi.waitFor(() => expect(f.workspace.waitingDrafts()).toHaveLength(1));
+    const first = f.workspace.waitingDrafts()[0].id;
+    f.arrive(msg(3, ASHA, 'Asha', 'And the date?'));
+    f.watcher.poll();
+    await vi.waitFor(() =>
+      expect(f.workspace.draft(first)?.status).toBe('replaced'),
+    );
+    expect(f.workspace.waitingDrafts()).toHaveLength(1);
+    f.arrive(msg(4, ASHA, 'Asha', 'On it', { fromMe: true }));
+    f.watcher.poll();
+    expect(f.workspace.waitingDrafts()).toHaveLength(0);
+    expect(f.workspace.recentDrafts()[0].status).toBe('answered');
+  });
+
   it('keeps one conversation per chat and starts a new one if it was deleted', async () => {
     const f = fixture([], { lastRowid: 1 });
     f.arrive(msg(2, ASHA, 'Asha', 'one'));
@@ -423,6 +439,53 @@ describe('WhatsApp bridge database', () => {
       ['919800000001', '[image]'],
     ]);
     expect(source.me()).toEqual(['919811111111', '55555']);
+  });
+
+  it('lists the chats to pick from, and nothing when there is no store', () => {
+    expect(bridgeChats(bridgeStore())).toEqual([
+      {
+        jid: ASHA,
+        name: 'Asha',
+        group: false,
+        lastMessageAt: '2026-12-17T10:00:00.000Z',
+      },
+    ]);
+    expect(bridgeChats('/nonexistent/store')).toEqual([]);
+  });
+
+  it('names a chat the bridge knows only by number from the contact list', () => {
+    const dir = bridgeStore();
+    const LID = '79126232858649@lid';
+    const m = new DatabaseSync(join(dir, 'messages.db'));
+    const chat = m.prepare('INSERT INTO chats VALUES (?, ?, ?)');
+    chat.run(LID, '79126232858649', '2026-12-18 10:00:00+05:30');
+    chat.run('919800000009@s.whatsapp.net', null, '2026-12-16 10:00:00+05:30');
+    m.prepare(
+      'INSERT INTO messages (id, chat_jid, sender, content, timestamp, is_from_me) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run('z', LID, '79126232858649', 'Hi', '2026-12-18 10:00:00+05:30', 0);
+    m.close();
+    const w = new DatabaseSync(join(dir, 'whatsapp.db'));
+    w.exec(`CREATE TABLE whatsmeow_contacts (our_jid TEXT, their_jid TEXT, first_name TEXT, full_name TEXT, push_name TEXT, business_name TEXT);
+      CREATE TABLE whatsmeow_lid_map (lid TEXT, pn TEXT);`);
+    w.prepare('INSERT INTO whatsmeow_contacts VALUES (?, ?, ?, ?, ?, ?)').run(
+      'me',
+      '919800000005@s.whatsapp.net',
+      'Ravi',
+      'Ravi Kumar',
+      'rk',
+      null,
+    );
+    w.prepare('INSERT INTO whatsmeow_lid_map VALUES (?, ?)').run(
+      '79126232858649',
+      '919800000005',
+    );
+    w.close();
+    expect(bridgeChats(dir).map((item) => item.name)).toEqual([
+      'Ravi Kumar',
+      'Asha',
+      '+919800000009',
+    ]);
+    expect(bridgeMessages(dir).readNew(3)[0].chatName).toBe('Ravi Kumar');
   });
 
   it('says what is wrong when the store is missing', () => {

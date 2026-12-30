@@ -2,6 +2,7 @@ import { openPageLink } from './page-navigation';
 import { Fragment, type ReactNode } from 'react';
 import { PhoneOff } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import type { AssistantMessage, Message } from '@ag-ui/core';
 import type { CallReceipt } from '../shared/types';
 import { voiceReceiptMessagePrefix } from '../shared/voice-receipt';
@@ -62,7 +63,14 @@ export function ChatTranscript({
                 <span className="scheduled-message-label">Scheduled</span>
               )}
               <ReactMarkdown
+                remarkPlugins={[remarkGfm]}
                 components={{
+                  // Wide tables scroll sideways instead of breaking the bubble.
+                  table: ({ children }) => (
+                    <div className="chat-table-wrap">
+                      <table>{children}</table>
+                    </div>
+                  ),
                   img: ({ alt }) => <span>{alt}</span>,
                   a: ({ href, children }) => (
                     <a

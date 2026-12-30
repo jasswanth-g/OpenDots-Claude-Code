@@ -7,6 +7,11 @@ import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { validateLearningSettings } from '../shared/learning.js';
 import type { CallReceipt, Conversation, Dot, Space } from '../shared/types.js';
+import type {
+  DraftStatus,
+  MessengerDraft,
+  MessengerSettings,
+} from '../shared/messenger-types.js';
 export class WorkspaceStore {
   private db: DatabaseSync;
   readonly pages: Pages;
@@ -25,7 +30,9 @@ export class WorkspaceStore {
       CREATE TABLE IF NOT EXISTS task_threads(taskId TEXT PRIMARY KEY, threadId TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS calls(id TEXT PRIMARY KEY, threadId TEXT NOT NULL, startedAt INTEGER NOT NULL, endedAt INTEGER, status TEXT NOT NULL, transcript TEXT NOT NULL, error TEXT);
       CREATE TABLE IF NOT EXISTS captures(threadId TEXT PRIMARY KEY, value TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS chat_threads(chatKey TEXT PRIMARY KEY, threadId TEXT NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS chat_threads(chatKey TEXT PRIMARY KEY, threadId TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS drafts(id TEXT PRIMARY KEY, app TEXT NOT NULL, chatKey TEXT NOT NULL, chatName TEXT NOT NULL, incoming TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, threadId TEXT NOT NULL, createdAt INTEGER NOT NULL, closedAt INTEGER);
+      CREATE TABLE IF NOT EXISTS messenger_settings(id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL);`);
     for (const [table, column, definition] of [
       ['dots', 'learningContainerId', 'TEXT'],
       ['dots', 'skillDeliveryEnabled', 'INTEGER NOT NULL DEFAULT 0'],
@@ -321,6 +328,103 @@ export class WorkspaceStore {
         'INSERT INTO chat_threads VALUES (?, ?) ON CONFLICT(chatKey) DO UPDATE SET threadId=excluded.threadId',
       )
       .run(chatKey, threadId);
+  }
+  // Who the Messenger drafts for; undefined until the owner saves a choice.
+  messengerSettings(): MessengerSettings | undefined {
+    const row = this.db
+      .prepare('SELECT value FROM messenger_settings WHERE id=1')
+      .get();
+    return row
+      ? (JSON.parse(String(row.value)) as MessengerSettings)
+      : undefined;
+  }
+  saveMessengerSettings(settings: MessengerSettings) {
+    this.db
+      .prepare(
+        'INSERT INTO messenger_settings VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET value=excluded.value',
+      )
+      .run(JSON.stringify(settings));
+  }
+  // Drafts for the Messenger page. A new waiting draft takes the place of
+  // the one still waiting for that chat.
+  addDraft(
+    draft: Pick<
+      MessengerDraft,
+      'app' | 'chatKey' | 'chatName' | 'incoming' | 'text' | 'threadId'
+    > & { status: 'waiting' | 'skipped' },
+  ): MessengerDraft {
+    const value: MessengerDraft = {
+      ...draft,
+      id: randomUUID(),
+      createdAt: Date.now(),
+      ...(draft.status === 'skipped' ? { closedAt: Date.now() } : {}),
+    };
+    if (draft.status === 'waiting') this.closeDrafts(draft.chatKey, 'replaced');
+    this.db
+      .prepare('INSERT INTO drafts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(
+        value.id,
+        value.app,
+        value.chatKey,
+        value.chatName,
+        JSON.stringify(value.incoming),
+        value.text,
+        value.status,
+        value.threadId,
+        value.createdAt,
+        value.closedAt ?? null,
+      );
+    return value;
+  }
+  private toDraft(row: Record<string, unknown>): MessengerDraft {
+    return {
+      id: String(row.id),
+      app: row.app === 'teams' ? 'teams' : 'whatsapp',
+      chatKey: String(row.chatKey),
+      chatName: String(row.chatName),
+      incoming: JSON.parse(String(row.incoming)) as MessengerDraft['incoming'],
+      text: String(row.text),
+      status: String(row.status) as DraftStatus,
+      threadId: String(row.threadId),
+      createdAt: Number(row.createdAt),
+      ...(row.closedAt ? { closedAt: Number(row.closedAt) } : {}),
+    };
+  }
+  waitingDrafts(): MessengerDraft[] {
+    return this.db
+      .prepare(
+        "SELECT * FROM drafts WHERE status='waiting' ORDER BY createdAt DESC",
+      )
+      .all()
+      .map((row) => this.toDraft(row));
+  }
+  recentDrafts(limit = 30): MessengerDraft[] {
+    return this.db
+      .prepare(
+        "SELECT * FROM drafts WHERE status<>'waiting' ORDER BY COALESCE(closedAt, createdAt) DESC LIMIT ?",
+      )
+      .all(limit)
+      .map((row) => this.toDraft(row));
+  }
+  draft(id: string): MessengerDraft | undefined {
+    const row = this.db.prepare('SELECT * FROM drafts WHERE id=?').get(id);
+    return row ? this.toDraft(row) : undefined;
+  }
+  // Closes whatever is still waiting for one chat.
+  closeDrafts(chatKey: string, status: 'replaced' | 'answered') {
+    this.db
+      .prepare(
+        "UPDATE drafts SET status=?, closedAt=? WHERE chatKey=? AND status='waiting'",
+      )
+      .run(status, Date.now(), chatKey);
+  }
+  // `text` is what the owner sent, when they edited the draft first.
+  closeDraft(id: string, status: 'sent' | 'dismissed', text?: string) {
+    this.db
+      .prepare(
+        'UPDATE drafts SET status=?, closedAt=?, text=COALESCE(?, text) WHERE id=?',
+      )
+      .run(status, Date.now(), text ?? null, id);
   }
   requireThread(id: string, dotId?: string): Conversation {
     const thread = this.conversations().find((thread) => thread.id === id);

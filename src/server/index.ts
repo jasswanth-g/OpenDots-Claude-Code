@@ -9,18 +9,16 @@ import { createApp } from './app.js';
 import { claudeToolRegistry } from './claude-code-mcp.js';
 import { dirname, resolve } from 'node:path';
 import { resolveAppOrigins } from './app-origin.js';
+import {
+  whatsappStatus,
+  whatsappStatusConfigFromEnv,
+} from './whatsapp-status.js';
+import { WhatsAppBridge, whatsappStoreDir } from './whatsapp-bridge.js';
+import { bridgeSender } from './messenger-routes.js';
+import { MessengerWatchers } from './messenger-watchers.js';
+import { cachedCatalog, runClaude } from './claude-catalog.js';
 import { WorkspaceStore } from './workspace.js';
 import { Platform } from './platform.js';
-import {
-  TeamsNotifications,
-  macNotifications,
-  teamsConfigFromEnv,
-} from './teams-notifications.js';
-import {
-  WhatsAppMessages,
-  bridgeMessages,
-  whatsappConfigFromEnv,
-} from './whatsapp-messages.js';
 import {
   agentRunTimeoutMsFromEnv,
   intelligenceApiKeyFromEnv,
@@ -115,6 +113,37 @@ const runner = new Runner(
 const wsOrigin = new URL(
   config.intelligenceWsUrl ?? 'wss://realtime.intelligence.copilotkit.ai',
 ).origin;
+const bridgeStoreDir = whatsappStoreDir(process.env, database);
+const bridge = new WhatsAppBridge({
+  sourceDir: resolve('whatsapp-bridge'),
+  dataDir: resolve(
+    database === ':memory:' ? 'data' : dirname(database),
+    'whatsapp',
+  ),
+  storeDir: bridgeStoreDir,
+});
+// The WhatsApp and Teams draft watchers, run from the Messenger page's
+// settings; see docs/WHATSAPP.md and docs/TEAMS.md.
+const watchers = new MessengerWatchers({
+  workspace,
+  assistant: platform,
+  report: (operation, error) =>
+    reportChannelFailure(operation, [safeFailure(error)]),
+  env: process.env,
+  storeDir: bridgeStoreDir,
+  stateDir: database === ':memory:' ? 'data' : dirname(database),
+});
+// For the Connection tab: whether drafting is on, and the chats by name.
+const draftingNow = () => {
+  const { whatsapp } = watchers.settings();
+  const known = watchers.chats();
+  return {
+    enabled: whatsapp.enabled,
+    chats: whatsapp.chats.map(
+      (jid) => known.find((chat) => chat.jid === jid)?.name ?? jid,
+    ),
+  };
+};
 const app = createApp({
   store,
   runner,
@@ -122,6 +151,28 @@ const app = createApp({
   ownerToken,
   origin: resolveAppOrigins(process.env.APP_ORIGIN, process.env.NODE_ENV),
   platform,
+  whatsapp: {
+    status: () =>
+      whatsappStatus(
+        whatsappStatusConfigFromEnv(process.env, bridgeStoreDir, draftingNow()),
+        fetch,
+        bridge.info(),
+      ),
+    start: () => bridge.start(),
+    stop: () => bridge.stop(),
+  },
+  messenger: {
+    dotId: () => watchers.settings().dotId,
+    chats: () => watchers.settings().whatsapp.chats,
+    sendWhatsApp: bridgeSender(
+      whatsappStatusConfigFromEnv(process.env, bridgeStoreDir).bridgeUrl,
+    ),
+    setup: () => watchers.setup(),
+    save: (settings) => watchers.save(settings),
+  },
+  claudeCatalog: cachedCatalog(
+    runClaude(config.claudeCode?.executable ?? 'claude'),
+  ),
 });
 app.use('*', async (c, next) => {
   c.header('X-Content-Type-Options', 'nosniff');
@@ -138,30 +189,6 @@ app.all('/mcp/opendots/:id', claudeToolRegistry.handle);
 app.get('/api/*', (c) => c.json({ error: 'Not found.' }, 404));
 app.use('/*', serveStatic({ root: './dist/client' }));
 app.get('*', serveStatic({ path: './dist/client/index.html' }));
-// Optional Teams drafting from macOS notifications; see docs/TEAMS.md.
-const teamsConfig = teamsConfigFromEnv(process.env, database);
-const teams = teamsConfig
-  ? new TeamsNotifications(
-      teamsConfig,
-      macNotifications(),
-      workspace,
-      platform,
-      (operation, error) =>
-        reportChannelFailure(operation, [safeFailure(error)]),
-    )
-  : undefined;
-// Optional WhatsApp drafting from the bridge's messages.db; see docs/WHATSAPP.md.
-const whatsappConfig = whatsappConfigFromEnv(process.env, database);
-const whatsapp = whatsappConfig
-  ? new WhatsAppMessages(
-      whatsappConfig,
-      bridgeMessages(whatsappConfig.storeDir),
-      workspace,
-      platform,
-      (operation, error) =>
-        reportChannelFailure(operation, [safeFailure(error)]),
-    )
-  : undefined;
 const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
   console.log(`OpenDots template listening on http://${host}:${info.port}`);
   runner.start();
@@ -186,14 +213,14 @@ const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
         }
       });
   };
-  watch('Teams', teams && (() => teams.start()));
-  watch('WhatsApp', whatsapp && (() => whatsapp.start()));
+  if (process.env.WHATSAPP_BRIDGE_AUTOSTART === 'on') void bridge.start();
+  watch('Messenger', () => watchers.start());
 });
 const shutdown = createShutdown({
   stopRunner: () => runner.stop(),
   stopPlatform: async () => {
-    teams?.stop();
-    whatsapp?.stop();
+    watchers.stop();
+    bridge.stop();
     await platform.stop();
   },
   closeServer: () =>

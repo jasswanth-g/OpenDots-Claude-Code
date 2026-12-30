@@ -4302,3 +4302,307 @@ h3 {
   overflow-wrap: anywhere;
   font-size: 11px;
 }
+
+.connections-screen {
+  max-width: 640px;
+}
+.connections-screen select {
+  width: 100%;
+}
+.whatsapp-card {
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px;
+}
+.whatsapp-state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 18px;
+}
+.whatsapp-pulse {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #b9b9b9;
+}
+.whatsapp-state.live .whatsapp-pulse {
+  background: #2e9d57;
+  box-shadow: 0 0 0 4px rgba(46, 157, 87, 0.18);
+}
+.whatsapp-state.waiting_for_scan .whatsapp-pulse {
+  background: #d9a21b;
+}
+.whatsapp-state.logged_out .whatsapp-pulse,
+.whatsapp-state.bridge_offline .whatsapp-pulse {
+  background: #cf4b4b;
+}
+.whatsapp-qr {
+  align-self: center;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.whatsapp-facts {
+  margin: 0;
+  display: grid;
+  gap: 10px;
+}
+.whatsapp-facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 13px;
+}
+.whatsapp-facts dt {
+  color: var(--muted);
+}
+.whatsapp-facts dd {
+  margin: 0;
+  text-align: right;
+}
+.dot-settings-page {
+  margin-top: 8px;
+}
+.dot-settings-page .modal-close {
+  display: none;
+}
+.icon-rail button.rail-active {
+  background: #e8e8f2;
+  color: #222;
+}
+.catalog-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.catalog-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.catalog-list small {
+  display: block;
+  color: var(--muted);
+}
+.catalog-list em {
+  font-size: 12px;
+  color: var(--muted);
+}
+.chat-table-wrap {
+  overflow-x: auto;
+  margin: 12px 0;
+}
+.chat-bubble table {
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.chat-bubble th,
+.chat-bubble td {
+  border: 1px solid var(--line);
+  padding: 7px 11px;
+  text-align: left;
+  vertical-align: top;
+}
+.chat-bubble th {
+  background: rgba(127, 127, 140, 0.1);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.whatsapp-actions {
+  display: flex;
+  gap: 10px;
+}
+.whatsapp-actions:empty {
+  display: none;
+}
+.whatsapp-log {
+  margin: 0;
+  max-height: 160px;
+  overflow: auto;
+  font-size: 11px;
+  white-space: pre-wrap;
+  color: var(--muted);
+}
+.icon-rail button {
+  position: relative;
+}
+.rail-badge {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: #cf4b4b;
+  color: white;
+  font-size: 10px;
+  line-height: 15px;
+  text-align: center;
+}
+.messenger-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+.messenger-tabs button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  padding: 8px 12px;
+  color: var(--muted);
+}
+.messenger-tabs button.active {
+  border-bottom-color: #7689d3;
+  color: inherit;
+  font-weight: 600;
+}
+.messenger-count {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: #7689d3;
+  color: white;
+  font-size: 11px;
+}
+.messenger-inbox {
+  max-width: 640px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.draft-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+}
+.draft-card header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.draft-card header .muted {
+  margin-left: auto;
+  font-size: 12px;
+}
+.draft-app {
+  padding: 1px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  background: #e6f4ea;
+  color: #1f6b3a;
+}
+.draft-app.teams {
+  background: #e8e8f6;
+  color: #3d3f8f;
+}
+.draft-incoming {
+  list-style: none;
+  margin: 0;
+  padding: 10px 12px;
+  display: grid;
+  gap: 6px;
+  border-radius: 8px;
+  background: rgba(127, 127, 140, 0.1);
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.draft-incoming .muted {
+  display: block;
+  font-size: 11px;
+}
+.draft-card textarea {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+}
+.draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.draft-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.messenger-recent summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+}
+.messenger-recent ul {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.messenger-recent li div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+.messenger-recent li p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.messenger-settings {
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.messenger-settings section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.messenger-settings select,
+.messenger-settings input:not([type='checkbox']) {
+  width: 100%;
+}
+.messenger-settings p {
+  margin: 0;
+  font-size: 12px;
+}
+.messenger-chats {
+  list-style: none;
+  margin: 0;
+  padding: 6px 10px;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.messenger-chats .muted {
+  margin-left: auto;
+  font-size: 11px;
+}
+.messenger-settings .permission-row {
+  margin: 4px 0;
+  align-items: center;
+}
+.messenger-settings .permission-row input {
+  margin-top: 0;
+}
